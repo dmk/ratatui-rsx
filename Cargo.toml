@@ -31,6 +31,10 @@ ratatui = { version = "0.30.2", default-features = false }
 
 # Run the examples' rendering checks with cargo test --workspace.
 [[example]]
+name = "search"
+test = true
+
+[[example]]
 name = "dashboard"
 test = true
 

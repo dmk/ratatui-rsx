@@ -77,6 +77,73 @@ fn main() {
 }
 
 #[test]
+fn matches_handwritten_results() {
+    use ratatui::layout::{Constraint::*, Layout};
+
+    fn handwritten(
+        frame: &mut Frame,
+        users: &[User<'_>],
+        selected: Option<&str>,
+        state: &mut ListState,
+    ) {
+        let area = frame.area();
+        let index = users.iter().position(|&(login, _)| Some(login) == selected);
+        state.select(index);
+        if users.is_empty() {
+            frame.render_widget("No results", area);
+            return;
+        }
+        let profile = if area.width >= 38 {
+            let [names, profile] = Layout::horizontal([Length(12), Fill(1)])
+                .spacing(2)
+                .areas(area);
+            let list = List::new(users.iter().map(|user| user.0))
+                .highlight_symbol("> ")
+                .highlight_style(Style::new().cyan());
+            frame.render_stateful_widget(list, names, state);
+            profile
+        } else {
+            area
+        };
+        let paragraph = match index {
+            Some(i) => {
+                let (login, bio) = users[i];
+                Paragraph::new(vec![
+                    Line::from(format!("@{login}")).bold(),
+                    Line::from(bio),
+                ])
+            }
+            None => Paragraph::new("No selection"),
+        };
+        frame.render_widget(paragraph.wrap(Wrap { trim: true }), profile);
+    }
+
+    let mut actual = ListState::default();
+    let mut expected = ListState::default();
+    for (width, users, selected) in [
+        (38, USERS, Some("adama")),
+        (37, USERS, Some("adama")),
+        (38, USERS, Some("adama")),
+        (38, &USERS[1..], Some("adama")),
+        (38, USERS, Some("ada")),
+        (38, USERS, Some("missing")),
+        (37, USERS, None),
+        (38, &[], None),
+    ] {
+        assert_eq!(
+            support::render(width, 3, |frame| draw(frame, users, selected, &mut actual)),
+            support::render(width, 3, |frame| handwritten(
+                frame,
+                users,
+                selected,
+                &mut expected
+            ))
+        );
+        assert_eq!(actual, expected);
+    }
+}
+
+#[test]
 fn hiding_the_list_preserves_selection_and_scroll() {
     let mut state = ListState::default();
     let wide = preview(38, &mut state);
@@ -88,6 +155,8 @@ fn hiding_the_list_preserves_selection_and_scroll() {
     assert_eq!(state.selected(), Some(3));
     assert_eq!(state.offset(), 1);
     assert_eq!(wide, preview(38, &mut state));
+    assert_eq!(state.selected(), Some(3));
+    assert_eq!(state.offset(), 1);
 }
 
 #[test]

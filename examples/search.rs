@@ -38,3 +38,31 @@ fn draw(frame: &mut Frame, selected: &str) {
 fn main() {
     support::print(&support::render(52, 8, |frame| draw(frame, "@ada")));
 }
+
+#[test]
+fn matches_handwritten_search() {
+    use ratatui::layout::{Constraint::*, Layout};
+
+    fn handwritten(frame: &mut Frame, selected: &str) {
+        let [header, body, footer] = Layout::vertical([Length(1), Fill(1), Length(1)])
+            .spacing(1)
+            .areas(frame.area());
+        let [names, profile] = Layout::horizontal([Length(14), Fill(1)])
+            .spacing(2)
+            .areas(body);
+        let [login, bio] = Layout::vertical([Length(1), Fill(1)]).areas(profile);
+        frame.render_widget(Paragraph::new("User search   /ada"), header);
+        frame.render_widget(Paragraph::new("> ada\n  adaline\n  adam"), names);
+        frame.render_widget(Paragraph::new(selected), login);
+        frame.render_widget(Paragraph::new("Builds terminal tools in Rust."), bio);
+        frame.render_widget(Paragraph::new("3 results   |   fixture data"), footer);
+    }
+
+    let selected = String::from("@ada");
+    for (width, height) in [(52, 8), (30, 6), (8, 2)] {
+        assert_eq!(
+            support::render(width, height, |frame| draw(frame, &selected)),
+            support::render(width, height, |frame| handwritten(frame, &selected))
+        );
+    }
+}
