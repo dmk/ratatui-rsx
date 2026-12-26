@@ -40,11 +40,17 @@ impl Node {
                 }})
             }
             "Widget" => {
-                let value = self
-                    .take("value")
-                    .ok_or_else(|| Error::new(self.tag.span(), "Widget needs value={...}"))?;
+                let value = self.required("value")?;
                 self.reject_extra_attrs()?;
                 Ok(quote! {{ #frame.render_widget(#value, #area); }})
+            }
+            "Paragraph" => {
+                let text = self.required("text")?;
+                let wrap = self.take("wrap").map(|wrap| quote!(.wrap(#wrap)));
+                self.reject_extra_attrs()?;
+                Ok(quote! {{
+                    #frame.render_widget(::ratatui::widgets::Paragraph::new(#text) #wrap, #area);
+                }})
             }
             _ => {
                 let tag = self.tag;
@@ -77,11 +83,16 @@ impl Node {
         size.ok_or_else(|| Error::new(self.tag.span(), format!("expected {length}, {min} or fill")))
     }
 
+    fn required(&mut self, key: &str) -> Result<syn::Expr> {
+        self.take(key)
+            .ok_or_else(|| Error::new(self.tag.span(), format!("{} needs {key}={{...}}", self.tag)))
+    }
+
     fn reject_extra_attrs(&self) -> Result<()> {
         if let Some((attr, _)) = self.attrs.first() {
             return Err(Error::new(
                 attr.span(),
-                format!("unsupported attribute on {}", self.tag),
+                format!("unsupported attribute `{attr}` on {}", self.tag),
             ));
         }
         Ok(())
@@ -121,6 +132,11 @@ mod tests {
             ),
             (quote!(<Title name={1} name={2} />), "duplicate attribute"),
             (quote!(<Widget />), "needs value"),
+            (quote!(<Paragraph />), "Paragraph needs text={...}"),
+            (
+                quote!(<Paragraph text={title} warp={wrap} />),
+                "unsupported attribute `warp` on Paragraph",
+            ),
             (
                 quote!(<Widget value={item} unknown={true} />),
                 "unsupported attribute",
