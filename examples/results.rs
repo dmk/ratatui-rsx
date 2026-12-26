@@ -1,0 +1,122 @@
+//! The app selects a login. Ratatui keeps the scroll offset across resizes.
+mod support;
+
+use ratatui::{
+    Frame,
+    buffer::Buffer,
+    layout::Rect,
+    style::{Style, Stylize},
+    text::Line,
+    widgets::{List, ListState, Paragraph, Wrap},
+};
+use ratatui_rsx::view;
+
+type User<'a> = (&'a str, &'a str);
+const USERS: &[User<'_>] = &[
+    ("ada", "Builds terminal tools in Rust."),
+    ("adaline", "Maintains a text editor."),
+    ("adam", "Writes parsers."),
+    ("adama", "Maps the night sky."),
+];
+
+struct UserList;
+struct UserListProps<'a> {
+    users: &'a [User<'a>],
+    state: &'a mut ListState,
+}
+
+impl UserList {
+    fn render(&self, frame: &mut Frame, area: Rect, props: UserListProps<'_>) {
+        let list = List::new(props.users.iter().map(|&(login, _)| login))
+            .highlight_symbol("> ")
+            .highlight_style(Style::new().cyan());
+        frame.render_stateful_widget(list, area, props.state);
+    }
+}
+
+fn draw(frame: &mut Frame, users: &[User<'_>], selected: Option<&str>, state: &mut ListState) {
+    let area = frame.area();
+    // Resolve the login against the current results, even if the list is hidden.
+    state.select(selected.and_then(|id| users.iter().position(|&(login, _)| login == id)));
+    if users.is_empty() {
+        frame.render_widget("No results", area);
+        return;
+    }
+    let profile = match state.selected().and_then(|index| users.get(index)) {
+        Some(&(login, bio)) => Paragraph::new(vec![
+            Line::from(format!("@{login}")).bold(),
+            Line::from(bio),
+        ]),
+        None => Paragraph::new("No selection"),
+    }
+    .wrap(Wrap { trim: true });
+
+    // Reserve 12 cells for names, 2 for the gap and at least 24 for the profile.
+    if area.width < 38 {
+        frame.render_widget(profile, area);
+        return;
+    }
+    view! { frame, area,
+        <Row gap={2}>
+            <UserList width={12} users={users} state={state} />
+            <Widget fill={1} value={profile} />
+        </Row>
+    }
+}
+
+fn preview(width: u16, state: &mut ListState) -> Buffer {
+    support::render(width, 3, |frame| draw(frame, USERS, Some("adama"), state))
+}
+
+fn main() {
+    let mut state = ListState::default();
+    for width in [44, 24, 44] {
+        println!("--- {width} columns ---");
+        support::print(&preview(width, &mut state));
+    }
+}
+
+#[test]
+fn hiding_the_list_preserves_selection_and_scroll() {
+    let mut state = ListState::default();
+    let wide = preview(38, &mut state);
+    assert_eq!(wide[(0, 2)].symbol(), ">");
+    assert_eq!(state.offset(), 1);
+
+    let narrow = preview(37, &mut state);
+    assert_eq!(narrow[(0, 0)].symbol(), "@");
+    assert_eq!(state.selected(), Some(3));
+    assert_eq!(state.offset(), 1);
+    assert_eq!(wide, preview(38, &mut state));
+}
+
+#[test]
+fn filtering_moves_the_highlight_with_the_login() {
+    let mut state = ListState::default();
+    let original = support::render(44, 3, |frame| draw(frame, USERS, Some("adam"), &mut state));
+    assert_eq!(original[(0, 2)].symbol(), ">");
+
+    let filtered = support::render(44, 3, |frame| {
+        draw(frame, &USERS[1..], Some("adam"), &mut state)
+    });
+    assert_eq!(state.selected(), Some(1));
+    assert_eq!(filtered[(0, 1)].symbol(), ">");
+    for y in 0..3 {
+        for x in 14..44 {
+            assert_eq!(filtered[(x, y)], original[(x, y)]);
+        }
+    }
+}
+
+#[test]
+fn empty_results_and_missing_selection_are_distinct() {
+    let mut state = ListState::default().with_selected(Some(3));
+    let empty = support::render(10, 1, |frame| draw(frame, &[], Some("adama"), &mut state));
+    assert_eq!(empty, Buffer::with_lines(["No results"]));
+    assert_eq!(state.selected(), None);
+
+    for selected in [None, Some("missing")] {
+        let unselected = support::render(12, 1, |frame| draw(frame, USERS, selected, &mut state));
+        assert_eq!(unselected, Buffer::with_lines(["No selection"]));
+    }
+}

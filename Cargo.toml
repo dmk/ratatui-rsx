@@ -1,0 +1,43 @@
+[workspace]
+members = ["crates/codegen", "crates/macros"]
+resolver = "3"
+
+[workspace.package]
+version = "0.1.0"
+edition = "2024"
+rust-version = "1.88"
+publish = false
+
+[workspace.dependencies]
+ratatui-rsx-codegen = { path = "crates/codegen" }
+ratatui-rsx-macros = { path = "crates/macros" }
+proc-macro2 = "1"
+quote = "1"
+syn = { version = "2", features = ["full"] }
+
+[package]
+name = "ratatui-rsx"
+description = "Declarative Rust views for Ratatui"
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+publish.workspace = true
+
+[dependencies]
+ratatui-rsx-macros.workspace = true
+
+[dev-dependencies]
+ratatui = { version = "0.30.2", default-features = false }
+
+# Run the examples' rendering checks with cargo test --workspace.
+[[example]]
+name = "dashboard"
+test = true
+
+[[example]]
+name = "results"
+test = true
+
+[[example]]
+name = "dialog"
+test = true
