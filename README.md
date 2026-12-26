@@ -22,7 +22,12 @@ The caller needs a direct `ratatui` dependency (tested with 0.30.2). Pass identi
 
 - `Column` children take `height`, `min_height` or `fill`. `Row` children take `width`, `min_width` or `fill`. Both layouts accept `gap`.
 - `Widget` passes its `value` to `frame.render_widget`.
-- A custom tag such as `<Title text={title} />` calls `Title.render(frame, area, TitleProps { text: title })`. Bring the component, props type and any render trait into scope. The parent layout consumes the size attribute, so avoid reusing it as a prop.
+
+## Custom components
+
+`<Title text={title} />` calls `Title.render(frame, area, TitleProps { text: title })`. Bring the component, props type and any render trait into scope. Reserve `Column`, `Row`, `Widget`, `Paragraph` and `List` for built-ins. To migrate a custom `List`, rename both types or import them as `use my_ui::{List as UserList, ListProps as UserListProps};` and write `<UserList … />`.
+
+Only the immediate parent consumes a size. In a `Column`, `<Panel height={1} width={20} state={data} />` passes `width` and `state` to `PanelProps`. Move it into a `Row` and `width` sizes the slot instead. Rename the prop to `content_width` if the component needs it in both layouts. The root has no parent, and `state` always reaches custom components.
 
 ## Runnable examples
 

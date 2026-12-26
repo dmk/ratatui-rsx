@@ -93,11 +93,28 @@ mod tests {
     use super::*;
 
     #[test]
+    fn only_the_parent_axis_consumes_component_props() {
+        let mut panel: Node = syn::parse_quote!(<Panel height={1} width={20} state={data} />);
+        panel.constraint(true).unwrap();
+        assert!(panel.take("width").is_some());
+        assert!(panel.take("state").is_some());
+
+        let mut panel: Node = syn::parse_quote!(<Panel width={20} state={data} />);
+        panel.constraint(false).unwrap();
+        assert!(panel.take("width").is_none());
+        assert!(panel.take("state").is_some());
+    }
+
+    #[test]
     fn rejects_invalid_views_before_rust_codegen() {
         let cases = [
             (quote!(<Row></Column>), "expected </Row>"),
             (quote!(<Column></Column>), "empty layout"),
             (quote!(<Row><Title height={2} /></Row>), "expected width"),
+            (
+                quote!(<Row><Panel fill={1} width={20} /></Row>),
+                "only one size",
+            ),
             (
                 quote!(<Column><Title height={2} fill={1} /></Column>),
                 "only one size",
