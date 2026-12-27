@@ -6,18 +6,26 @@ resolver = "3"
 version = "0.1.0"
 edition = "2024"
 rust-version = "1.88"
-publish = false
+license = "MIT"
+repository = "https://github.com/dmk/ratatui-rsx"
+publish = ["crates-io"]
 
 [workspace.dependencies]
-ratatui-rsx-codegen = { path = "crates/codegen" }
-ratatui-rsx-macros = { path = "crates/macros" }
+ratatui-rsx-codegen = { version = "=0.1.0", path = "crates/codegen" }
+ratatui-rsx-macros = { version = "=0.1.0", path = "crates/macros" }
 proc-macro2 = "1"
 quote = "1"
 syn = { version = "2", features = ["full"] }
 
 [package]
 name = "ratatui-rsx"
-description = "Declarative Rust views for Ratatui"
+description = "Write Ratatui layouts and widgets with a JSX-style Rust macro"
+readme = "README.md"
+include = ["/src", "/examples", "/tests", "/README.md", "/LICENSE"]
+keywords = ["ratatui", "tui", "rsx", "layout", "terminal"]
+categories = ["command-line-interface"]
+license.workspace = true
+repository.workspace = true
 version.workspace = true
 edition.workspace = true
 rust-version.workspace = true

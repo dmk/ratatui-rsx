@@ -1,5 +1,8 @@
 [package]
 name = "ratatui-rsx-macros"
+description = "Procedural macros for ratatui-rsx views"
+license.workspace = true
+repository.workspace = true
 version.workspace = true
 edition.workspace = true
 rust-version.workspace = true
