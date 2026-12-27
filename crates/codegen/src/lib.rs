@@ -1,6 +1,8 @@
-//! Shared parser and code generator for the inline macro and future CLI.
+//! Shared parser and code generator for the inline macro and CLI.
+mod component;
 mod parse;
 
+pub use component::expand_component;
 use parse::{Node, View};
 use proc_macro2::{Ident, Span, TokenStream};
 use quote::{format_ident, quote};

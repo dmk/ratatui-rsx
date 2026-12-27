@@ -4,12 +4,12 @@ Write a pane of a Ratatui app with nested tags. The `view!` macro expands to ord
 
 ## Draw a results pane
 
-Use Rust 1.88 or newer. The example uses these direct dependencies for the 0.1.0 release. Keep your app's existing Ratatui backend features.
+Use Rust 1.88 or newer. The example uses these direct dependencies. Keep your app's existing Ratatui backend features.
 
 ```toml
 [dependencies]
 ratatui = { version = "0.30.2", default-features = false }
-ratatui-rsx = "0.1.0"
+ratatui-rsx = "0.2.0"
 ```
 
 ```rust
@@ -52,6 +52,50 @@ Each child of a layout needs exactly one size on the parent's axis. Both layouts
 The built-in names are `Column`, `Row`, `Widget`, `Paragraph` and `List`. If your component was named `List` or `Paragraph`, rename both the component and its props. For example, import `use my_ui::{List as UserList, ListProps as UserListProps};` and write `<UserList items={users} />`.
 
 Only the immediate parent consumes a size. In a `Column`, `<Panel height={1} width={20} state={data} />` passes `width` and `state` to `PanelProps`. In a `Row`, `<Panel width={20} state={data} />` uses `width` for the slot. Rename the prop to `content_width` if the component needs it in both layouts. The root has no parent, and `state` always reaches custom components.
+
+### Define a component with a function
+
+```rust
+mod profile {
+    use ratatui_rsx::component;
+
+    #[component]
+    pub(super) fn profile(login: &str, bio: &str) {
+        let heading = format!("@{login}");
+        view! {
+            <Column>
+                <Paragraph height={1} text={heading} />
+                <Paragraph fill={1} text={bio} />
+            </Column>
+        }
+    }
+}
+
+use profile::{Profile, ProfileProps};
+use ratatui::{Frame, layout::Rect};
+use ratatui_rsx::view;
+
+fn draw(frame: &mut Frame, area: Rect, login: &str, bio: &str) {
+    view! { frame, area, <Profile login={login} bio={bio} /> }
+}
+```
+
+`#[component]` turns a snake_case name such as `user_profile` into `UserProfile` and `UserProfileProps`. Both generated types and their public interface use the function's visibility. Import both at the call site, as you would for a handwritten component.
+
+Use named parameters in a synchronous function without generics or a return annotation. Concrete owned props and top-level references such as `&str` or `&mut ListState` work. Elided prop lifetimes share an inferred lifetime for the draw. End the function with a bare `view!` containing one root tag. The attribute supplies the frame and assigned rectangle to that view after running your local Rust statements.
+
+## Inspect a view
+
+Run the independently versioned CLI from this checkout. Give `expand` one complete body of a regular `view!` invocation, either on stdin or as a file path.
+
+```sh
+cargo run --quiet -p ratatui-rsx-cli -- expand <<'RSX'
+frame, area,
+<Profile login={selected} bio={bio} />
+RSX
+```
+
+The printed Rust shows `Profile.render(frame, area, ProfileProps { login: selected, bio: bio })`. If Rust cannot find `ProfileProps`, import it alongside `Profile`. If you write `bIo` or omit `bio`, Rust checks the generated struct literal and points to the tag or prop in your view. Expressions such as `login={&bio}` and `bio={{ bio.push('!'); &bio }}` conflict for a mutable `String` because the first field borrows it while the second field tries to mutate it.
 
 ## Runnable examples
 

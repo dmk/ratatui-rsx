@@ -11,3 +11,12 @@ pub fn view(tokens: TokenStream) -> TokenStream {
         .unwrap_or_else(|err| err.into_compile_error())
         .into()
 }
+
+/// Turn a function with named props and a final `view!` into a reusable component.
+/// Import both generated types to call the component from another module.
+#[proc_macro_attribute]
+pub fn component(args: TokenStream, item: TokenStream) -> TokenStream {
+    ratatui_rsx_codegen::expand_component(args.into(), item.into())
+        .unwrap_or_else(|err| err.into_compile_error())
+        .into()
+}

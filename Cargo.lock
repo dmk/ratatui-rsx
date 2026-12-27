@@ -184,6 +184,16 @@ dependencies = [
 ]
 
 [[package]]
+name = "prettyplease"
+version = "0.2.37"
+source = "registry+https://github.com/rust-lang/crates.io-index"
+checksum = "479ca8adacdd7ce8f1fb39ce9ecccbfe93a3f1344b3d0d97f20bc0196208f62b"
+dependencies = [
+ "proc-macro2",
+ "syn 2.0.119",
+]
+
+[[package]]
 name = "proc-macro2"
 version = "1.0.107"
 source = "registry+https://github.com/rust-lang/crates.io-index"
@@ -233,16 +243,27 @@ dependencies = [
 
 [[package]]
 name = "ratatui-rsx"
-version = "0.1.0"
+version = "0.2.0"
 dependencies = [
  "ratatui",
  "ratatui-rsx-macros",
 ]
 
 [[package]]
-name = "ratatui-rsx-codegen"
+name = "ratatui-rsx-cli"
 version = "0.1.0"
 dependencies = [
+ "prettyplease",
+ "proc-macro2",
+ "ratatui-rsx-codegen",
+ "syn 2.0.119",
+]
+
+[[package]]
+name = "ratatui-rsx-codegen"
+version = "0.2.0"
+dependencies = [
+ "heck",
  "proc-macro2",
  "quote",
  "syn 2.0.119",
@@ -250,7 +271,7 @@ dependencies = [
 
 [[package]]
 name = "ratatui-rsx-macros"
-version = "0.1.0"
+version = "0.2.0"
 dependencies = [
  "ratatui-rsx-codegen",
 ]
