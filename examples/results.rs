@@ -4,6 +4,7 @@ mod support;
 use ratatui::{
     Frame,
     buffer::Buffer,
+    layout::Rect,
     style::{Style, Stylize},
     text::{Line, Text},
     widgets::{ListState, Wrap},
@@ -18,36 +19,44 @@ const USERS: &[User<'_>] = &[
     ("adama", "Maps the night sky."),
 ];
 
+struct Profile;
+struct ProfileProps<'a> {
+    user: Option<User<'a>>,
+}
+
+impl Profile {
+    fn render(&self, frame: &mut Frame, area: Rect, props: ProfileProps<'_>) {
+        let text = match props.user {
+            Some((login, bio)) => Text::from(vec![
+                Line::from(format!("@{login}")).bold(),
+                Line::from(bio),
+            ]),
+            None => Text::from("No selection"),
+        };
+        view! { frame, area,
+            <Paragraph text={text} wrap={Wrap { trim: true }} />
+        }
+    }
+}
+
 fn draw(frame: &mut Frame, users: &[User<'_>], selected: Option<&str>, state: &mut ListState) {
     let area = frame.area();
     // Resolve the login against the current results, even if the list is hidden.
     state.select(selected.and_then(|id| users.iter().position(|&(login, _)| login == id)));
-    if users.is_empty() {
-        frame.render_widget("No results", area);
-        return;
-    }
-    let profile = match state.selected().and_then(|index| users.get(index)) {
-        Some(&(login, bio)) => Text::from(vec![
-            Line::from(format!("@{login}")).bold(),
-            Line::from(bio),
-        ]),
-        None => Text::from("No selection"),
-    };
-
+    let user = state.selected().and_then(|index| users.get(index)).copied();
     // Reserve 12 cells for names, 2 for the gap and at least 24 for the profile.
-    if area.width < 38 {
-        view! { frame, area,
-            <Paragraph text={profile} wrap={Wrap { trim: true }} />
-        }
-        return;
-    }
-    let logins = users.iter().map(|&(login, _)| login);
     view! { frame, area,
-        <Row gap={2}>
-            <List width={12} items={logins} state={state}
-                highlight_symbol={"> "} highlight_style={Style::new().cyan()} />
-            <Paragraph fill={1} text={profile} wrap={Wrap { trim: true }} />
-        </Row>
+        {if users.is_empty() {
+            <Paragraph text={"No results"} />
+        } else {
+            <Row gap={2}>
+                {if area.width >= 38 {
+                    <List width={12} items={users.iter().map(|&(login, _)| login)} state={state}
+                        highlight_symbol={"> "} highlight_style={Style::new().cyan()} />
+                }}
+                <Profile fill={1} user={user} />
+            </Row>
+        }}
     }
 }
 

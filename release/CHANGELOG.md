@@ -2,6 +2,12 @@
 
 Add each version under a heading like `## [0.1.0]` or `## [0.1.0] - 2026-12-27`. The publish workflow uses that section as the GitHub release notes.
 
+## [0.3.0]
+
+- Use braced `if`, `else if` and `else` branches to choose what draws in a view's root rectangle or a layout slot.
+- Hide optional children in `Row` and `Column` to reclaim their space and gaps. Conditions run once before sizing, and hidden branches skip size and prop expressions.
+- Try the optional log filter and the results pane that hides its list on narrow screens while preserving the caller's selection and scroll state.
+
 ## [0.2.0]
 
 - Define reusable views with `#[component]` functions. Named parameters become typed props, and the component draws its final `view!` in the assigned rectangle.

@@ -6,13 +6,23 @@ use syn::{
 pub(crate) struct View {
     pub frame: Ident,
     pub area: Ident,
-    pub root: Node,
+    pub root: Child,
+}
+
+pub(crate) enum Child {
+    Tag(Node),
+    If(Conditional),
+}
+
+pub(crate) struct Conditional {
+    pub branches: Vec<(Expr, Node)>,
+    pub fallback: Option<Node>,
 }
 
 pub(crate) struct Node {
     pub tag: Ident,
     pub attrs: Vec<(Ident, Expr)>,
-    pub children: Vec<Node>,
+    pub children: Vec<Child>,
 }
 
 impl Node {
@@ -34,6 +44,77 @@ impl Parse for View {
             root: input.parse()?,
         })
     }
+}
+
+impl Parse for Child {
+    fn parse(input: ParseStream) -> Result<Self> {
+        if input.peek(syn::token::Brace) {
+            let body;
+            braced!(body in input);
+            let conditional = body.parse()?;
+            if !body.is_empty() {
+                return Err(body.error("expected one conditional child"));
+            }
+            Ok(Self::If(conditional))
+        } else {
+            input.parse().map(Self::Tag)
+        }
+    }
+}
+
+impl Parse for Conditional {
+    fn parse(input: ParseStream) -> Result<Self> {
+        let branch = |input: ParseStream| {
+            input.parse::<Token![if]>()?;
+            let condition = input.call(Expr::parse_without_eager_brace)?;
+            reject_pattern_binding(&condition)?;
+            Ok::<_, Error>((condition, parse_branch_tag(input)?))
+        };
+        let mut branches = vec![branch(input)?];
+        let mut fallback = None;
+        while input.peek(Token![else]) {
+            input.parse::<Token![else]>()?;
+            if input.peek(Token![if]) {
+                branches.push(branch(input)?);
+            } else {
+                fallback = Some(parse_branch_tag(input)?);
+                break;
+            }
+        }
+        Ok(Self { branches, fallback })
+    }
+}
+
+fn reject_pattern_binding(condition: &Expr) -> Result<()> {
+    match condition {
+        Expr::Let(binding) => Err(Error::new(
+            binding.let_token.span,
+            "conditional children do not support pattern bindings",
+        )),
+        Expr::Binary(expr) => {
+            reject_pattern_binding(&expr.left)?;
+            reject_pattern_binding(&expr.right)
+        }
+        Expr::Group(expr) => reject_pattern_binding(&expr.expr),
+        Expr::Paren(expr) => reject_pattern_binding(&expr.expr),
+        _ => Ok(()),
+    }
+}
+
+fn parse_branch_tag(input: ParseStream) -> Result<Node> {
+    let body;
+    braced!(body in input);
+    if !body.peek(Token![<]) {
+        return Err(Error::new(
+            body.span(),
+            "expected one tag in this conditional branch",
+        ));
+    }
+    let tag = body.parse()?;
+    if !body.is_empty() {
+        return Err(body.error("expected one tag in this conditional branch"));
+    }
+    Ok(tag)
 }
 
 impl Parse for Node {

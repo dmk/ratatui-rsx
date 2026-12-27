@@ -3,7 +3,7 @@ members = ["crates/cli", "crates/codegen", "crates/macros"]
 resolver = "3"
 
 [workspace.package]
-version = "0.2.0"
+version = "0.3.0"
 edition = "2024"
 rust-version = "1.88"
 license = "MIT"
@@ -11,8 +11,8 @@ repository = "https://github.com/dmk/ratatui-rsx"
 publish = ["crates-io"]
 
 [workspace.dependencies]
-ratatui-rsx-codegen = { version = "=0.2.0", path = "crates/codegen" }
-ratatui-rsx-macros = { version = "=0.2.0", path = "crates/macros" }
+ratatui-rsx-codegen = { version = "=0.3.0", path = "crates/codegen" }
+ratatui-rsx-macros = { version = "=0.3.0", path = "crates/macros" }
 proc-macro2 = "1"
 quote = "1"
 syn = { version = "2", features = ["full"] }
@@ -52,4 +52,8 @@ test = true
 
 [[example]]
 name = "dialog"
+test = true
+
+[[example]]
+name = "filter"
 test = true

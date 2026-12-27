@@ -9,7 +9,7 @@ Use Rust 1.88 or newer. The example uses these direct dependencies. Keep your ap
 ```toml
 [dependencies]
 ratatui = { version = "0.30.2", default-features = false }
-ratatui-rsx = "0.2.0"
+ratatui-rsx = "0.3.0"
 ```
 
 ```rust
@@ -21,8 +21,10 @@ fn draw(frame: &mut Frame, area: Rect, state: &mut ListState, bio: &str) {
         <Column gap={1}>
             <Paragraph height={1} text={"User search   /ada"} />
             <Row fill={1} gap={2}>
-                <List width={12} items={["ada", "adaline", "adam"]} state={state}
-                    highlight_symbol={"> "} highlight_style={Style::new().cyan()} />
+                {if area.width >= 38 {
+                    <List width={12} items={["ada", "adaline", "adam"]} state={state}
+                        highlight_symbol={"> "} highlight_style={Style::new().cyan()} />
+                }}
                 <Paragraph fill={1} text={bio} wrap={Wrap { trim: true }} />
             </Row>
         </Column>
@@ -30,7 +32,7 @@ fn draw(frame: &mut Frame, area: Rect, state: &mut ListState, bio: &str) {
 }
 ```
 
-Pass identifiers for the frame and area, then one root element. The area can be any `Rect` in your existing draw function. Put one Rust expression inside each pair of braces. Built-in tags use the `ratatui` crate directly. Import the types you use in expressions.
+Pass identifiers for the frame and area, then one root tag or conditional. The area can be any `Rect` in your existing draw function. Put one Rust expression inside each attribute's braces. Built-in tags use the `ratatui` crate directly. Import the types you use in expressions.
 
 ## Layouts and widgets
 
@@ -44,6 +46,31 @@ Each child of a layout needs exactly one size on the parent's axis. Both layouts
 - `Paragraph` takes `text` (anything accepted by `Paragraph::new`, including borrowed strings and styled lines) and optional `wrap`.
 - `List` takes `items` (including one-shot iterators), optional `highlight_symbol` and `highlight_style`. Without `state` it calls `frame.render_widget`. Supply a mutable borrow of a `ListState` for `frame.render_stateful_widget`. Keep that state between draws to preserve selection and scrolling.
 - `Widget` passes its `value` to `frame.render_widget`. Use it for prebuilt and third-party widgets, or when you need more builder methods.
+
+### Conditional panes
+
+Wrap an `if` in braces to choose a tag at draw time. Add `else if` and `else` for alternatives. Each branch contains one tag, which can be a nested layout.
+
+```rust
+use ratatui::{Frame, layout::Rect};
+use ratatui_rsx::view;
+
+fn draw(frame: &mut Frame, area: Rect, loading: bool, error: Option<&str>, names: &[&str]) {
+    view! { frame, area,
+        {if loading {
+            <Paragraph text={"Loading…"} />
+        } else if error.is_some() {
+            <Paragraph text={error.unwrap_or_default()} />
+        } else {
+            <List items={names.iter().copied()} />
+        }}
+    }
+}
+```
+
+At the root, the selected tag uses the supplied rectangle. Inside a row or column, every branch tag needs a size on the parent's axis. A false condition with no matching branch frees the child's space and gap. When all children are hidden, the layout draws nothing.
+
+Each layout evaluates its conditions once in source order before it evaluates the visible sizes and splits the area. Only the selected branches evaluate their sizes and props. Use ordinary Rust before `view!` to bind patterns for use inside a branch.
 
 ## Custom components
 
@@ -82,7 +109,7 @@ fn draw(frame: &mut Frame, area: Rect, login: &str, bio: &str) {
 
 `#[component]` turns a snake_case name such as `user_profile` into `UserProfile` and `UserProfileProps`. Both generated types and their public interface use the function's visibility. Import both at the call site, as you would for a handwritten component.
 
-Use named parameters in a synchronous function without generics or a return annotation. Concrete owned props and top-level references such as `&str` or `&mut ListState` work. Elided prop lifetimes share an inferred lifetime for the draw. End the function with a bare `view!` containing one root tag. The attribute supplies the frame and assigned rectangle to that view after running your local Rust statements.
+Use named parameters in a synchronous function without generics or a return annotation. Concrete owned props and top-level references such as `&str` or `&mut ListState` work. Elided prop lifetimes share an inferred lifetime for the draw. End the function with a bare `view!` containing one root tag or conditional. The attribute supplies the frame and assigned rectangle to that view after running your local Rust statements.
 
 ## Inspect a view
 
@@ -106,6 +133,7 @@ From the repository root, run `cargo run --example search` or substitute another
 | [search](https://github.com/dmk/ratatui-rsx/blob/main/examples/search.rs) | A profile component with borrowed props inside a results screen |
 | [dashboard](https://github.com/dmk/ratatui-rsx/blob/main/examples/dashboard.rs) | Nested layouts with weighted panes, alongside equivalent handwritten Ratatui |
 | [results](https://github.com/dmk/ratatui-rsx/blob/main/examples/results.rs) | A stateful list that disappears on narrow screens and returns at the same scroll position |
+| [filter](https://github.com/dmk/ratatui-rsx/blob/main/examples/filter.rs) | An optional log filter that returns its row and gap when closed |
 | [dialog](https://github.com/dmk/ratatui-rsx/blob/main/examples/dialog.rs) | A view inside a centered popup drawn over a plain Ratatui editor |
 
 Run `cargo test --examples` for the rendering checks or `make verify` for the workspace.

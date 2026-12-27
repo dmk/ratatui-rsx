@@ -47,3 +47,25 @@ fn reports_a_view_error_at_its_source() {
         "<stdin>:2:2: Paragraph needs text={...}\n"
     );
 }
+
+#[test]
+fn expands_conditional_layouts_and_points_to_the_unsized_branch() {
+    let output = expand(
+        "frame, area, <Row>{if wide { <Paragraph width={12} text={left} /> }} \
+         <Paragraph fill={1} text={right} /></Row>",
+    );
+    assert!(output.status.success(), "{output:?}");
+    let formatted = String::from_utf8(output.stdout).unwrap();
+    assert!(formatted.contains("if wide"));
+    assert!(formatted.contains(".split(area)"));
+
+    let output = expand(
+        "frame, area, <Row>{if wide { <Paragraph width={12} text={left} /> } else {\n\
+         <Paragraph text={right} /> }}</Row>",
+    );
+    assert!(!output.status.success());
+    assert_eq!(
+        String::from_utf8(output.stderr).unwrap(),
+        "<stdin>:2:2: expected width, min_width or fill\n"
+    );
+}

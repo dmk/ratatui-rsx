@@ -5,7 +5,7 @@ use syn::{
     Error, Expr, FnArg, ItemFn, Lifetime, Pat, Result, ReturnType, Stmt, Type, ext::IdentExt,
 };
 
-use crate::parse::Node;
+use crate::parse::Child;
 
 /// Expand a function component into a component, its props type and a render method.
 pub fn expand_component(args: TokenStream, item: TokenStream) -> Result<TokenStream> {
@@ -96,7 +96,7 @@ pub fn expand_component(args: TokenStream, item: TokenStream) -> Result<TokenStr
     let frame = Ident::new("__rsx_frame", Span::mixed_site());
     let area = Ident::new("__rsx_area", Span::mixed_site());
     let values = Ident::new("__rsx_props", Span::mixed_site());
-    let root: Node = syn::parse2(view.tokens)?;
+    let root: Child = syn::parse2(view.tokens)?;
     let draw = root.draw(&frame, &area)?;
 
     let conditional_attrs: Vec<_> = attrs
