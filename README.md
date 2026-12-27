@@ -22,7 +22,8 @@ The caller needs a direct `ratatui` dependency (tested with 0.30.2). Pass identi
 
 - `Column` children take `height`, `min_height` or `fill`. `Row` children take `width`, `min_width` or `fill`. Both layouts accept `gap`.
 - `Paragraph` takes `text` (anything accepted by `Paragraph::new`, including borrowed strings and styled lines) and optional `wrap`, for example `wrap={Wrap { trim: true }}`.
-- `Widget` passes its `value` to `frame.render_widget`.
+- `List` takes `items` (including iterators), optional `highlight_symbol` and `highlight_style`. Without `state` it calls `frame.render_widget`. Pass `state={&mut list_state}` for `frame.render_stateful_widget`. Keep the `ListState` in your app between draws to preserve selection and scrolling.
+- `Widget` passes its `value` to `frame.render_widget` for prebuilt or third-party widgets.
 
 ## Custom components
 

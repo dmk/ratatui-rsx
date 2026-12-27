@@ -52,6 +52,24 @@ impl Node {
                     #frame.render_widget(::ratatui::widgets::Paragraph::new(#text) #wrap, #area);
                 }})
             }
+            "List" => {
+                let items = self.required("items")?;
+                let symbol = self
+                    .take("highlight_symbol")
+                    .map(|s| quote!(.highlight_symbol(#s)));
+                let style = self
+                    .take("highlight_style")
+                    .map(|s| quote!(.highlight_style(#s)));
+                let state = self.take("state");
+                self.reject_extra_attrs()?;
+                let list = quote!(::ratatui::widgets::List::new(#items) #symbol #style);
+                match state {
+                    Some(state) => {
+                        Ok(quote! {{ #frame.render_stateful_widget(#list, #area, #state); }})
+                    }
+                    None => Ok(quote! {{ #frame.render_widget(#list, #area); }}),
+                }
+            }
             _ => {
                 let tag = self.tag;
                 let props = format_ident!("{tag}Props", span = tag.span());
@@ -133,6 +151,11 @@ mod tests {
             (quote!(<Title name={1} name={2} />), "duplicate attribute"),
             (quote!(<Widget />), "needs value"),
             (quote!(<Paragraph />), "Paragraph needs text={...}"),
+            (quote!(<List state={state} />), "List needs items={...}"),
+            (
+                quote!(<List items={names} selected={index} />),
+                "unsupported attribute `selected` on List",
+            ),
             (
                 quote!(<Paragraph text={title} warp={wrap} />),
                 "unsupported attribute `warp` on Paragraph",

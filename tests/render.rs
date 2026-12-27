@@ -6,6 +6,39 @@ use ratatui::{
 };
 use ratatui_rsx::view;
 
+#[test]
+fn list_consumes_each_argument_once_and_updates_borrowed_state() {
+    use ratatui::style::Style;
+    use ratatui::widgets::{List, ListState};
+
+    let mut state = ListState::default().with_selected(Some(2));
+    let mut items = Some(vec!["one", "two", "three"].into_iter());
+    let mut symbol = Some("> ");
+    let mut style = Some(Style::new().cyan());
+    let mut borrow = Some(&mut state);
+    let mut actual = Terminal::new(TestBackend::new(10, 2)).unwrap();
+    actual.draw(|frame| {
+        let area = frame.area();
+        view! { frame, area,
+            <List items={items.take().unwrap()} state={borrow.take().unwrap()}
+                highlight_symbol={symbol.take().unwrap()} highlight_style={style.take().unwrap()} />
+        }
+    }).unwrap();
+
+    let mut expected = Terminal::new(TestBackend::new(10, 2)).unwrap();
+    expected
+        .draw(|frame| {
+            let list = List::new(["one", "two", "three"])
+                .highlight_symbol("> ")
+                .highlight_style(Style::new().cyan());
+            let mut expected_state = ListState::default().with_selected(Some(2));
+            frame.render_stateful_widget(list, frame.area(), &mut expected_state);
+        })
+        .unwrap();
+    assert_eq!(actual.backend().buffer(), expected.backend().buffer());
+    assert_eq!(state.offset(), 1);
+}
+
 struct Title;
 struct TitleProps<'a> {
     text: &'a str,

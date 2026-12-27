@@ -4,10 +4,9 @@ mod support;
 use ratatui::{
     Frame,
     buffer::Buffer,
-    layout::Rect,
     style::{Style, Stylize},
-    text::Line,
-    widgets::{List, ListState, Paragraph, Wrap},
+    text::{Line, Text},
+    widgets::{ListState, Wrap},
 };
 use ratatui_rsx::view;
 
@@ -19,21 +18,6 @@ const USERS: &[User<'_>] = &[
     ("adama", "Maps the night sky."),
 ];
 
-struct UserList;
-struct UserListProps<'a> {
-    users: &'a [User<'a>],
-    state: &'a mut ListState,
-}
-
-impl UserList {
-    fn render(&self, frame: &mut Frame, area: Rect, props: UserListProps<'_>) {
-        let list = List::new(props.users.iter().map(|&(login, _)| login))
-            .highlight_symbol("> ")
-            .highlight_style(Style::new().cyan());
-        frame.render_stateful_widget(list, area, props.state);
-    }
-}
-
 fn draw(frame: &mut Frame, users: &[User<'_>], selected: Option<&str>, state: &mut ListState) {
     let area = frame.area();
     // Resolve the login against the current results, even if the list is hidden.
@@ -43,23 +27,26 @@ fn draw(frame: &mut Frame, users: &[User<'_>], selected: Option<&str>, state: &m
         return;
     }
     let profile = match state.selected().and_then(|index| users.get(index)) {
-        Some(&(login, bio)) => Paragraph::new(vec![
+        Some(&(login, bio)) => Text::from(vec![
             Line::from(format!("@{login}")).bold(),
             Line::from(bio),
         ]),
-        None => Paragraph::new("No selection"),
-    }
-    .wrap(Wrap { trim: true });
+        None => Text::from("No selection"),
+    };
 
     // Reserve 12 cells for names, 2 for the gap and at least 24 for the profile.
     if area.width < 38 {
-        frame.render_widget(profile, area);
+        view! { frame, area,
+            <Paragraph text={profile} wrap={Wrap { trim: true }} />
+        }
         return;
     }
+    let logins = users.iter().map(|&(login, _)| login);
     view! { frame, area,
         <Row gap={2}>
-            <UserList width={12} users={users} state={state} />
-            <Widget fill={1} value={profile} />
+            <List width={12} items={logins} state={state}
+                highlight_symbol={"> "} highlight_style={Style::new().cyan()} />
+            <Paragraph fill={1} text={profile} wrap={Wrap { trim: true }} />
         </Row>
     }
 }
@@ -79,6 +66,7 @@ fn main() {
 #[test]
 fn matches_handwritten_results() {
     use ratatui::layout::{Constraint::*, Layout};
+    use ratatui::widgets::{List, Paragraph};
 
     fn handwritten(
         frame: &mut Frame,

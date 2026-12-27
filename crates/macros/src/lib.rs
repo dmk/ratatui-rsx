@@ -1,9 +1,10 @@
 use proc_macro::TokenStream;
 
-/// Draw a tree of rows, columns, widgets and stateless components.
+/// Draw rows, columns, paragraphs, lists, prebuilt widgets and custom components.
 /// Pass frame and area identifiers, then a single root element. Each child of
 /// a layout needs a size on its parent's axis or a `fill` weight.
 /// The caller must have a direct dependency named `ratatui`.
+/// Pass a mutable borrow of the caller's `ListState` as `state` to preserve scrolling.
 #[proc_macro]
 pub fn view(tokens: TokenStream) -> TokenStream {
     ratatui_rsx_codegen::expand(tokens.into())

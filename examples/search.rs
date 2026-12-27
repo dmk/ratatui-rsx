@@ -27,7 +27,7 @@ fn draw(frame: &mut Frame, selected: &str) {
         <Column gap={1}>
             <Paragraph height={1} text={"User search   /ada"} />
             <Row fill={1} gap={2}>
-                <Paragraph width={14} text={"> ada\n  adaline\n  adam"} />
+                <List width={14} items={["> ada", "  adaline", "  adam"]} />
                 <Profile fill={1} login={selected} bio={"Builds terminal tools in Rust."} />
             </Row>
             <Paragraph height={1} text={"3 results   |   fixture data"} />
