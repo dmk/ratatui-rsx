@@ -27,6 +27,8 @@ jobs:
     name: Publish to crates.io
     needs: ci
     runs-on: ubuntu-latest
+    outputs:
+      release_notes: ${{ steps.changelog.outputs.notes }}
     steps:
       - uses: actions/checkout@v4
         with:
@@ -45,6 +47,35 @@ jobs:
             echo "All three ratatui-rsx crates must allow crates.io publishing at version $version."
             exit 1
           fi
+
+      - name: Read the changelog entry for this version
+        id: changelog
+        run: |
+          version="${GITHUB_REF_NAME#v}"
+          notes="$RUNNER_TEMP/release-notes.md"
+          awk -v heading="## [$version]" '
+            { sub(/\r$/, "") }
+            /^## / {
+              if (in_entry) exit
+              if ($0 == heading || index($0, heading " - ") == 1) in_entry = 1
+              next
+            }
+            in_entry { print }
+          ' release/CHANGELOG.md > "$notes"
+
+          if ! grep -q '[^[:space:]]' "$notes"; then
+            echo "Add a nonempty ## [$version] entry to release/CHANGELOG.md."
+            exit 1
+          fi
+
+          {
+            printf '\n---\n\n'
+            for crate in ratatui-rsx ratatui-rsx-macros ratatui-rsx-codegen; do
+              printf -- '- [%s](https://crates.io/crates/%s/%s)\n' "$crate" "$crate" "$version"
+            done
+          } >> "$notes"
+          release_notes=$(jq -Rs . "$notes")
+          printf 'notes=%s\n' "$release_notes" >> "$GITHUB_OUTPUT"
 
       - name: Publish new versions
         env:
@@ -70,3 +101,32 @@ jobs:
 
           # Cargo waits for each dependency to appear in the index before uploading dependents.
           cargo publish --locked --registry crates-io "${packages[@]}"
+
+  release:
+    name: Create GitHub release
+    needs: publish
+    runs-on: ubuntu-latest
+    permissions:
+      contents: write
+    steps:
+      - name: Publish the release notes
+        env:
+          GH_TOKEN: ${{ github.token }}
+          RELEASE_NOTES: ${{ needs.publish.outputs.release_notes }}
+        run: |
+          if url=$(gh release view "$GITHUB_REF_NAME" --repo "$GITHUB_REPOSITORY" --json url --jq .url 2>/dev/null); then
+            echo "Release already exists at $url"
+            exit 0
+          fi
+
+          notes="$RUNNER_TEMP/release-notes.md"
+          jq -e -rj 'strings | select(length > 0)' <<< "$RELEASE_NOTES" > "$notes"
+          test -s "$notes"
+
+          version="${GITHUB_REF_NAME#v}"
+          flags=()
+          if [[ "${version%%+*}" == *-* ]]; then
+            flags+=(--prerelease)
+          fi
+          gh release create "$GITHUB_REF_NAME" --repo "$GITHUB_REPOSITORY" \
+            --verify-tag --title "$GITHUB_REF_NAME" --notes-file "$notes" "${flags[@]}"

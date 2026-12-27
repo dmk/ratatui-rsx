@@ -66,6 +66,8 @@ From the repository root, run `cargo run --example search` or substitute another
 
 Run `cargo test --examples` for the rendering checks or `make verify` for the workspace.
 
+See the [changelog](https://github.com/dmk/ratatui-rsx/blob/main/release/CHANGELOG.md) for release notes.
+
 ## License
 
 [MIT](https://github.com/dmk/ratatui-rsx/blob/main/LICENSE)
