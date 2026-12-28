@@ -9,7 +9,7 @@ Use Rust 1.88 or newer and declare a direct dependency named `ratatui`. The work
 ```toml
 [dependencies]
 ratatui = { version = "0.30.2", default-features = false }
-ratatui-rsx = "0.3.0"
+ratatui-rsx = "0.4.0"
 ```
 
 ```rust
@@ -76,12 +76,6 @@ Each layout evaluates its conditions once in source order before it evaluates th
 
 Use a braced `for` inside a `Column` or `Row` when each item needs its own rectangle.
 
-To try repeated children before the 0.4 release, replace the registry dependency with a path dependency on this checkout.
-
-```toml
-ratatui-rsx = { path = "../ratatui-rsx" }
-```
-
 ```rust
 use ratatui::{Frame, layout::Rect, widgets::Gauge};
 use ratatui_rsx::view;
@@ -110,6 +104,8 @@ fn draw(frame: &mut Frame, area: Rect, jobs: impl IntoIterator<Item = Job>) {
 Give the loop one binding name or `_` and one sized tag. A nested layout can group several widgets in that tag. Any finite `IntoIterator` works. Each item retained after sizing gets a sibling rectangle in the same split as the surrounding children, with spacing and clipping from Ratatui.
 
 A size expression sees a shared borrow of the yielded item. Drawing receives the item as yielded, so an owned job can move its `String` into `text={job.label}`. A borrowed job with an `&str` label uses the same expression. Use `text={job.label.as_str()}` when borrowing a job that owns a `String`.
+
+If the iterator borrows from a collection, keep the collection alive through the draw. For a function that returns an owned collection, write `let jobs = make_jobs();` before `view!` and use `for job in jobs.iter()` inside it. To yield owned items, use `for job in make_jobs()` directly.
 
 The macro consumes each iterable once and buffers retained items before drawing, including items beyond the viewport. Bound large inputs before layout, for example with `jobs.into_iter().take(limit)`. An empty loop takes up no space. Use `List` for scrolling within one rectangle.
 

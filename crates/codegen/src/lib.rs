@@ -171,6 +171,14 @@ impl Node {
                     let item_slots = Ident::new("__rsx_item_slots", Span::mixed_site());
                     let size = node.constraint(vertical)?;
                     let draw_frame = Ident::new("__rsx_draw_frame", Span::mixed_site());
+                    // A binding may be used in only one phase. Respect caller lint levels.
+                    let mark_used = match &binding {
+                        Pat::Ident(binding) => {
+                            let name = &binding.ident;
+                            Some(quote!(let _ = &#name;))
+                        }
+                        _ => None,
+                    };
                     let shadows_frame = matches!(&binding, Pat::Ident(binding)
                         if binding.ident.unraw() == frame.unraw());
                     let (draw, reborrow) = if shadows_frame {
@@ -185,8 +193,8 @@ impl Node {
                     sizes.push(quote! {
                         let mut #items = ::std::vec::Vec::new();
                         for #item in #iterable {
-                            #[allow(unused_variables)]
                             let #binding = &#item;
+                            #mark_used
                             #constraints.push(#size);
                             #items.push(#item);
                         }
@@ -197,8 +205,8 @@ impl Node {
                         #slots = #remaining;
                         for (#item, &#slot) in #items.into_iter().zip(#item_slots) {
                             #reborrow
-                            #[allow(unused_variables)]
                             let #binding = #item;
+                            #mark_used
                             #draw
                         }
                     }});

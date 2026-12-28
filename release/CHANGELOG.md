@@ -2,6 +2,13 @@
 
 Add each version under a heading like `## [0.1.0]` or `## [0.1.0] - 2026-12-27`. The publish workflow uses that section as the GitHub release notes.
 
+## [0.4.0]
+
+- Use a braced `for` inside a `Row` or `Column` to give each item its own rectangle. Repeated, conditional, and fixed children share one layout split. The dashboard example draws a progress gauge for each build job.
+- Pass owned items or borrow from a collection that lives through the draw. The view consumes the iterator once and buffers the items it retains during sizing.
+- Use nested borrows such as `Option<&str>` and `&[&str]` in function component props. These borrows share an inferred draw lifetime.
+- Repeated children work in crates that forbid unused variables, even when a loop binding is used only for sizing or only for drawing.
+
 ## [0.3.0]
 
 - Use braced `if`, `else if` and `else` branches to choose what draws in a view's root rectangle or a layout slot.
