@@ -28,7 +28,9 @@ jobs:
           toolchain: ${{ matrix.rust }}
       - run: cargo check --locked --workspace --all-targets --all-features
       - run: cargo test --locked --workspace --all-features
+      - run: sh tests/fixtures/consumer/verify.sh
       - run: cargo run --locked --example search
+      - run: cargo run --locked --example dashboard
       - run: cargo doc --locked --workspace --all-features --no-deps
         env:
           RUSTDOCFLAGS: -D warnings

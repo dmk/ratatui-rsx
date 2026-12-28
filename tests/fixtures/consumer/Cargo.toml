@@ -1,0 +1,28 @@
+[package]
+name = "rsx-consumer-fixture"
+version = "0.0.0"
+edition = "2024"
+rust-version = "1.88"
+publish = false
+
+[workspace]
+resolver = "3"
+
+[dependencies]
+ratatui = { version = "=0.30.2", default-features = false }
+ratatui-rsx = { path = "../../.." }
+
+[features]
+diagnostics = []
+
+[[example]]
+name = "missing_props"
+required-features = ["diagnostics"]
+
+[[example]]
+name = "misspelled_prop"
+required-features = ["diagnostics"]
+
+[[example]]
+name = "conflicting_borrows"
+required-features = ["diagnostics"]
