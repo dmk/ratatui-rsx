@@ -69,3 +69,24 @@ fn expands_conditional_layouts_and_points_to_the_unsized_branch() {
         "<stdin>:2:2: expected width, min_width or fill\n"
     );
 }
+
+#[test]
+fn expands_repeated_children_and_points_to_an_unsized_tag() {
+    let input = "frame, area, <Column>{for job in jobs { \
+        <Paragraph height={job.height} text={job.label} /> }}</Column>";
+    let output = expand(input);
+    assert!(output.status.success(), "{output:?}");
+    let formatted = String::from_utf8(output.stdout).unwrap();
+    assert!(formatted.contains("in jobs"));
+    assert!(formatted.contains("Constraint::Length(job.height)"));
+    assert!(formatted.contains(".split(area)"));
+
+    let output = expand(
+        "frame, area, <Column>{for job in jobs {\n<Paragraph text={job.label} /> }}</Column>",
+    );
+    assert!(!output.status.success());
+    assert_eq!(
+        String::from_utf8(output.stderr).unwrap(),
+        "<stdin>:2:2: expected height, min_height or fill\n"
+    );
+}

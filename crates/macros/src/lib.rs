@@ -2,8 +2,9 @@ use proc_macro::TokenStream;
 
 /// Draw rows, columns, paragraphs, lists, prebuilt widgets and custom components.
 /// Pass frame and area identifiers, then a root tag or a braced conditional.
-/// Each layout child or conditional branch tag needs a size on its parent's
-/// axis or a `fill` weight. Hidden children take up no layout space.
+/// Use a braced `for` inside a row or column to draw one tag per item.
+/// Each layout child needs a size on its parent's axis or a `fill` weight.
+/// Only visible children and yielded items take up layout space.
 /// The caller must have a direct dependency named `ratatui`.
 /// Pass a mutable borrow of the caller's `ListState` as `state` to preserve scrolling.
 #[proc_macro]

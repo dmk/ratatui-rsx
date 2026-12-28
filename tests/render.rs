@@ -172,3 +172,97 @@ fn an_all_hidden_layout_draws_nothing() {
         .unwrap();
     assert_eq!(actual.backend().buffer(), expected.backend().buffer());
 }
+
+#[test]
+fn repeated_children_share_a_split_with_optional_and_fixed_siblings() {
+    use std::cell::Cell;
+
+    for show_status in [false, true] {
+        let mut trace = Vec::new();
+        let item_count = Cell::new(0);
+        let mut items = Some([(3, String::from("One")), (4, String::from("Two"))]);
+        let mut actual = Terminal::new(TestBackend::new(24, 2)).unwrap();
+        actual.draw(|frame| {
+            let area = Rect::new(1, 1, 22, 1);
+            view! { frame, area,
+                <Row gap={{ trace.push("gap"); 1 }}>
+                    <Paragraph width={{ trace.push("title size"); 5 }} text={"Title"} />
+                    {for item in {
+                        trace.push("iterator");
+                        items.take().unwrap().into_iter().inspect(|_| item_count.set(item_count.get() + 1))
+                    } {
+                        <Paragraph width={{ trace.push("item size"); item.0 }}
+                            text={{ trace.push("item text"); item.1 }} />
+                    }}
+                    {if { trace.push("status?"); show_status } {
+                        <Paragraph width={{ trace.push("status size"); 2 }}
+                            text={{ trace.push("status text"); "OK" }} />
+                    }}
+                    {for _ in 0..1 {
+                        <Paragraph fill={1} text={"End"} />
+                    }}
+                </Row>
+            }
+        }).unwrap();
+
+        let mut expected = Terminal::new(TestBackend::new(24, 2)).unwrap();
+        expected
+            .draw(|frame| {
+                let area = Rect::new(1, 1, 22, 1);
+                let mut children =
+                    vec![(Length(5), "Title"), (Length(3), "One"), (Length(4), "Two")];
+                if show_status {
+                    children.push((Length(2), "OK"));
+                }
+                children.push((Fill(1), "End"));
+                let slots = Layout::horizontal(children.iter().map(|&(size, _)| size))
+                    .spacing(1)
+                    .split(area);
+                for ((_, text), &slot) in children.into_iter().zip(slots.iter()) {
+                    frame.render_widget(Paragraph::new(text), slot);
+                }
+            })
+            .unwrap();
+
+        assert_eq!(actual.backend().buffer(), expected.backend().buffer());
+        assert!(items.is_none());
+        assert_eq!(item_count.get(), 2);
+        let mut expected_trace = vec![
+            "status?",
+            "title size",
+            "iterator",
+            "item size",
+            "item size",
+        ];
+        if show_status {
+            expected_trace.push("status size");
+        }
+        expected_trace.extend(["gap", "item text", "item text"]);
+        if show_status {
+            expected_trace.push("status text");
+        }
+        assert_eq!(trace, expected_trace);
+    }
+}
+
+#[test]
+fn an_empty_repetition_skips_the_split_and_gap() {
+    let mut terminal = Terminal::new(TestBackend::new(10, 2)).unwrap();
+    terminal
+        .draw(|frame| {
+            let area = frame.area();
+            let evaluate =
+                || -> u16 { panic!("empty repetition should skip the gap and child size") };
+            let text = || -> &'static str { panic!("empty repetition should skip its props") };
+            frame.render_widget(Paragraph::new("Underneath"), area);
+            view! { frame, area,
+                <Column gap={evaluate()}>
+                    {for _ in std::iter::empty::<()>() {
+                        <Paragraph height={evaluate()} text={text()} />
+                    }}
+                </Column>
+            }
+        })
+        .unwrap();
+    assert_eq!(terminal.backend().buffer()[(0, 0)].symbol(), "U");
+}

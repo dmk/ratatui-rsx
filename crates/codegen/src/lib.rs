@@ -3,7 +3,7 @@ mod component;
 mod parse;
 
 pub use component::expand_component;
-use parse::{Child, Node, View};
+use parse::{Child, Node, Repetition, View};
 use proc_macro2::{Ident, Span, TokenStream};
 use quote::{format_ident, quote};
 use syn::{Error, Result};
@@ -18,6 +18,10 @@ impl Child {
     fn draw(self, frame: &Ident, area: &Ident) -> Result<TokenStream> {
         match self {
             Self::Tag(node) => node.draw(frame, area),
+            Self::For(repetition) => Err(Error::new(
+                repetition.for_token.span,
+                "repeated children must be inside a Row or Column",
+            )),
             Self::If(conditional) => {
                 let mut conditions = Vec::new();
                 let mut draws = Vec::new();
@@ -50,16 +54,16 @@ impl Node {
                 if self
                     .children
                     .iter()
-                    .any(|child| matches!(child, Child::If(_)))
+                    .any(|child| !matches!(child, Child::Tag(_)))
                 {
-                    return self.draw_conditional_layout(frame, area, vertical, layout, spacing);
+                    return self.draw_dynamic_layout(frame, area, vertical, layout, spacing);
                 }
                 let mut slots = Vec::new();
                 let mut constraints = Vec::new();
                 let mut draws = Vec::new();
                 for (i, child) in self.children.into_iter().enumerate() {
                     let Child::Tag(mut child) = child else {
-                        unreachable!("conditional layouts use a dynamic split");
+                        unreachable!("if and for children use a dynamic split");
                     };
                     let slot = format_ident!("__rsx_slot_{i}", span = Span::mixed_site());
                     constraints.push(child.constraint(vertical)?);
@@ -115,7 +119,7 @@ impl Node {
         }
     }
 
-    fn draw_conditional_layout(
+    fn draw_dynamic_layout(
         self,
         frame: &Ident,
         area: &Ident,
@@ -128,6 +132,17 @@ impl Node {
         let slots = Ident::new("__rsx_slots", Span::mixed_site());
         let slot = Ident::new("__rsx_slot", Span::mixed_site());
         let take_slot = quote!(let #slot = #slots.next().expect("one slot per visible child"););
+        let has_repetition = self
+            .children
+            .iter()
+            .any(|child| matches!(child, Child::For(_)));
+        let add_size = |size| {
+            if has_repetition {
+                quote!(#constraints.extend(#size);)
+            } else {
+                size
+            }
+        };
         let mut selections = Vec::new();
         let mut sizes = Vec::new();
         let mut draws = Vec::new();
@@ -137,8 +152,38 @@ impl Node {
                 Child::Tag(mut node) => {
                     let size = node.constraint(vertical)?;
                     let draw = node.draw(frame, &slot)?;
-                    sizes.push(quote!(::core::option::Option::Some(#size)));
+                    sizes.push(add_size(quote!(::core::option::Option::Some(#size))));
                     draws.push(quote! {{ #take_slot #draw }});
+                }
+                Child::For(repetition) => {
+                    let Repetition {
+                        binding,
+                        iterable,
+                        mut node,
+                        ..
+                    } = *repetition;
+                    let items = format_ident!("__rsx_items_{i}", span = Span::mixed_site());
+                    let item = Ident::new("__rsx_item", Span::mixed_site());
+                    let size = node.constraint(vertical)?;
+                    let draw = node.draw(frame, &slot)?;
+                    // Borrow for sizing so drawing can still move non-Copy props out of an item.
+                    sizes.push(quote! {
+                        let mut #items = ::std::vec::Vec::new();
+                        for #item in #iterable {
+                            #[allow(unused_variables)]
+                            let #binding = &#item;
+                            #constraints.push(#size);
+                            #items.push(#item);
+                        }
+                    });
+                    draws.push(quote! {
+                        for #item in #items {
+                            #take_slot
+                            #[allow(unused_variables)]
+                            let #binding = #item;
+                            #draw
+                        }
+                    });
                 }
                 Child::If(conditional) => {
                     let branch = format_ident!("__rsx_branch_{i}", span = Span::mixed_site());
@@ -166,12 +211,12 @@ impl Node {
                     selections.push(quote! {
                         let #branch = #(if #conditions { #indices } else)* { #fallback_index };
                     });
-                    sizes.push(quote! {
+                    sizes.push(add_size(quote! {
                         match #branch {
                             #(#indices => ::core::option::Option::Some(#branch_sizes),)*
                             _ => #fallback_size,
                         }
-                    });
+                    }));
                     draws.push(quote! {
                         match #branch {
                             #(#indices => { #take_slot #branch_draws },)*
@@ -181,13 +226,28 @@ impl Node {
                 }
             }
         }
+        let (collect_sizes, nonempty, layout_constraints) = if has_repetition {
+            (
+                quote! {
+                    let mut #constraints = ::std::vec::Vec::new();
+                    #(#sizes)*
+                },
+                quote!(!#constraints.is_empty()),
+                quote!(#constraints),
+            )
+        } else {
+            (
+                quote!(let #constraints = [#(#sizes),*];),
+                quote!(#constraints.iter().any(::core::option::Option::is_some)),
+                quote!(#constraints.iter().copied().flatten()),
+            )
+        };
         Ok(quote! {{
             #(#selections)*
-            let #constraints = [#(#sizes),*];
-            if #constraints.iter().any(::core::option::Option::is_some) {
-                let #rectangles = ::ratatui::layout::Layout::#layout(
-                    #constraints.iter().copied().flatten()
-                ) #spacing.split(#area);
+            #collect_sizes
+            if #nonempty {
+                let #rectangles = ::ratatui::layout::Layout::#layout(#layout_constraints)
+                    #spacing.split(#area);
                 let mut #slots = #rectangles.iter().copied();
                 #(#draws)*
             }
@@ -309,6 +369,36 @@ mod tests {
             (
                 quote!({if ready && let Some(v) = value { <Panel value={v} /> }}),
                 "conditional children do not support pattern bindings",
+            ),
+        ];
+        for (input, expected) in cases {
+            let error = expand(quote!(frame, area, #input)).unwrap_err();
+            assert_eq!(error.to_string(), expected, "{input}");
+        }
+    }
+
+    #[test]
+    fn diagnoses_invalid_repeated_children() {
+        let cases = [
+            (
+                quote!({for item in items { <Paragraph text={item} /> }}),
+                "repeated children must be inside a Row or Column",
+            ),
+            (
+                quote!(<Column>{for item in items {}}</Column>),
+                "expected one tag in this repeated child",
+            ),
+            (
+                quote!(<Column>{for item in items { <Panel /><Panel /> }}</Column>),
+                "expected one tag in this repeated child",
+            ),
+            (
+                quote!(<Column>{for (a, b) in items { <Panel height={1} /> }}</Column>),
+                "expected a binding name or `_`",
+            ),
+            (
+                quote!(<Row>{for item in items { <Panel width={1} fill={1} /> }}</Row>),
+                "use only one size per child",
             ),
         ];
         for (input, expected) in cases {

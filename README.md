@@ -72,6 +72,39 @@ At the root, the selected tag uses the supplied rectangle. Inside a row or colum
 
 Each layout evaluates its conditions once in source order before it evaluates the visible sizes and splits the area. Only the selected branches evaluate their sizes and props. Use ordinary Rust before `view!` to bind patterns for use inside a branch.
 
+### Repeated children
+
+Use a braced `for` inside a `Column` or `Row` when each item needs its own rectangle.
+
+```rust
+use ratatui::{Frame, layout::Rect, widgets::Gauge};
+use ratatui_rsx::view;
+
+struct Job {
+    label: String,
+    percent: u16,
+    height: u16,
+}
+
+fn draw(frame: &mut Frame, area: Rect, jobs: impl IntoIterator<Item = Job>) {
+    view! { frame, area,
+        <Column gap={1}>
+            <Paragraph height={1} text={"Build jobs"} />
+            {for job in jobs {
+                <Row height={job.height} gap={1}>
+                    <Paragraph width={12} text={job.label} />
+                    <Widget fill={1} value={Gauge::default().percent(job.percent)} />
+                </Row>
+            }}
+        </Column>
+    }
+}
+```
+
+Give the loop one binding name or `_` and one sized tag. A nested layout can group several widgets in that tag. Each yielded item adds a sibling and gaps appear only between siblings that draw.
+
+After evaluating the layout's conditions, the macro consumes each iterable once in child order as it builds the constraints. A repeated tag's size sees a shared borrow of the yielded item. Its props receive the item as yielded, so an owned item can pass owned fields to widgets. The macro temporarily holds the yielded items and one constraint per visible child for a single layout split, then draws in order. An empty loop takes up no space. Use `List` with an iterator in `items` for scrolling within one rectangle.
+
 ## Custom components
 
 `<Title text={title} />` calls `Title.render(frame, area, TitleProps { text: title })`. Bring the component, props type and any render trait into scope.
@@ -131,7 +164,7 @@ From the repository root, run `cargo run --example search` or substitute another
 | Name | What to look for |
 | --- | --- |
 | [search](https://github.com/dmk/ratatui-rsx/blob/main/examples/search.rs) | A profile component with borrowed props inside a results screen |
-| [dashboard](https://github.com/dmk/ratatui-rsx/blob/main/examples/dashboard.rs) | Nested layouts with weighted panes, alongside equivalent handwritten Ratatui |
+| [dashboard](https://github.com/dmk/ratatui-rsx/blob/main/examples/dashboard.rs) | A row and progress gauge per build job, alongside equivalent handwritten Ratatui |
 | [results](https://github.com/dmk/ratatui-rsx/blob/main/examples/results.rs) | A stateful list that disappears on narrow screens and returns at the same scroll position |
 | [filter](https://github.com/dmk/ratatui-rsx/blob/main/examples/filter.rs) | An optional log filter that returns its row and gap when closed |
 | [dialog](https://github.com/dmk/ratatui-rsx/blob/main/examples/dialog.rs) | A view inside a centered popup drawn over a plain Ratatui editor |

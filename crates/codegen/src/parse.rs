@@ -1,5 +1,5 @@
 use syn::{
-    Error, Expr, Ident, Result, Token, braced,
+    Error, Expr, Ident, Pat, Result, Token, braced,
     parse::{Parse, ParseStream},
 };
 
@@ -12,11 +12,19 @@ pub(crate) struct View {
 pub(crate) enum Child {
     Tag(Node),
     If(Conditional),
+    For(Box<Repetition>),
 }
 
 pub(crate) struct Conditional {
     pub branches: Vec<(Expr, Node)>,
     pub fallback: Option<Node>,
+}
+
+pub(crate) struct Repetition {
+    pub for_token: Token![for],
+    pub binding: Pat,
+    pub iterable: Expr,
+    pub node: Node,
 }
 
 pub(crate) struct Node {
@@ -51,11 +59,17 @@ impl Parse for Child {
         if input.peek(syn::token::Brace) {
             let body;
             braced!(body in input);
-            let conditional = body.parse()?;
+            let child = if body.peek(Token![if]) {
+                Self::If(body.parse()?)
+            } else if body.peek(Token![for]) {
+                Self::For(Box::new(body.parse()?))
+            } else {
+                return Err(body.error("expected `if` or `for` in a braced child"));
+            };
             if !body.is_empty() {
-                return Err(body.error("expected one conditional child"));
+                return Err(body.error("expected one `if` or `for` child"));
             }
-            Ok(Self::If(conditional))
+            Ok(child)
         } else {
             input.parse().map(Self::Tag)
         }
@@ -68,7 +82,10 @@ impl Parse for Conditional {
             input.parse::<Token![if]>()?;
             let condition = input.call(Expr::parse_without_eager_brace)?;
             reject_pattern_binding(&condition)?;
-            Ok::<_, Error>((condition, parse_branch_tag(input)?))
+            Ok::<_, Error>((
+                condition,
+                parse_single_tag(input, "expected one tag in this conditional branch")?,
+            ))
         };
         let mut branches = vec![branch(input)?];
         let mut fallback = None;
@@ -77,7 +94,10 @@ impl Parse for Conditional {
             if input.peek(Token![if]) {
                 branches.push(branch(input)?);
             } else {
-                fallback = Some(parse_branch_tag(input)?);
+                fallback = Some(parse_single_tag(
+                    input,
+                    "expected one tag in this conditional branch",
+                )?);
                 break;
             }
         }
@@ -101,18 +121,42 @@ fn reject_pattern_binding(condition: &Expr) -> Result<()> {
     }
 }
 
-fn parse_branch_tag(input: ParseStream) -> Result<Node> {
+impl Parse for Repetition {
+    fn parse(input: ParseStream) -> Result<Self> {
+        let for_token = input.parse()?;
+        let binding = input.call(Pat::parse_single)?;
+        match &binding {
+            Pat::Ident(name)
+                if name.by_ref.is_none() && name.mutability.is_none() && name.subpat.is_none() => {}
+            Pat::Wild(_) => {}
+            _ => {
+                return Err(Error::new_spanned(
+                    &binding,
+                    "expected a binding name or `_`",
+                ));
+            }
+        }
+        input.parse::<Token![in]>()?;
+        let iterable = input.call(Expr::parse_without_eager_brace)?;
+        let node = parse_single_tag(input, "expected one tag in this repeated child")?;
+        Ok(Self {
+            for_token,
+            binding,
+            iterable,
+            node,
+        })
+    }
+}
+
+fn parse_single_tag(input: ParseStream, expected: &str) -> Result<Node> {
     let body;
     braced!(body in input);
     if !body.peek(Token![<]) {
-        return Err(Error::new(
-            body.span(),
-            "expected one tag in this conditional branch",
-        ));
+        return Err(Error::new(body.span(), expected));
     }
     let tag = body.parse()?;
     if !body.is_empty() {
-        return Err(body.error("expected one tag in this conditional branch"));
+        return Err(body.error(expected));
     }
     Ok(tag)
 }
