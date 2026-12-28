@@ -16,14 +16,19 @@ fn list_consumes_each_argument_once_and_updates_borrowed_state() {
     let mut symbol = Some("> ");
     let mut style = Some(Style::new().cyan());
     let mut borrow = Some(&mut state);
+    let mut trace = Vec::new();
     let mut actual = Terminal::new(TestBackend::new(10, 2)).unwrap();
-    actual.draw(|frame| {
-        let area = frame.area();
-        view! { frame, area,
-            <List items={items.take().unwrap()} state={borrow.take().unwrap()}
-                highlight_symbol={symbol.take().unwrap()} highlight_style={style.take().unwrap()} />
-        }
-    }).unwrap();
+    actual
+        .draw(|frame| {
+            let area = frame.area();
+            view! { frame, area,
+                <List state={{ trace.push("state"); borrow.take().unwrap() }}
+                    highlight_style={{ trace.push("style"); style.take().unwrap() }}
+                    highlight_symbol={{ trace.push("symbol"); symbol.take().unwrap() }}
+                    items={{ trace.push("items"); items.take().unwrap() }} />
+            }
+        })
+        .unwrap();
 
     let mut expected = Terminal::new(TestBackend::new(10, 2)).unwrap();
     expected
@@ -37,6 +42,7 @@ fn list_consumes_each_argument_once_and_updates_borrowed_state() {
         .unwrap();
     assert_eq!(actual.backend().buffer(), expected.backend().buffer());
     assert_eq!(state.offset(), 1);
+    assert_eq!(trace, ["items", "symbol", "style", "state"]);
 }
 
 struct Title;
@@ -180,13 +186,18 @@ fn repeated_children_share_a_split_with_optional_and_fixed_siblings() {
     for show_status in [false, true] {
         let mut trace = Vec::new();
         let item_count = Cell::new(0);
+        let mut rectangles = Vec::new();
         let mut items = Some([(3, String::from("One")), (4, String::from("Two"))]);
+        let hidden_size = || -> u16 { panic!("size of hidden branch") };
+        let hidden_items = || -> [(); 1] { panic!("iterator of hidden branch") };
+        let hidden_text = || -> &'static str { panic!("props of hidden branch") };
         let mut actual = Terminal::new(TestBackend::new(24, 2)).unwrap();
         actual.draw(|frame| {
             let area = Rect::new(1, 1, 22, 1);
             view! { frame, area,
                 <Row gap={{ trace.push("gap"); 1 }}>
-                    <Paragraph width={{ trace.push("title size"); 5 }} text={"Title"} />
+                    <Paragraph width={{ trace.push("title size"); 5 }}
+                        text={{ trace.push("title text"); "Title" }} />
                     {for item in {
                         trace.push("iterator");
                         items.take().unwrap().into_iter().inspect(|_| item_count.set(item_count.get() + 1))
@@ -197,10 +208,24 @@ fn repeated_children_share_a_split_with_optional_and_fixed_siblings() {
                     {if { trace.push("status?"); show_status } {
                         <Paragraph width={{ trace.push("status size"); 2 }}
                             text={{ trace.push("status text"); "OK" }} />
+                    } else if { trace.push("hidden?"); false } {
+                        <Column width={hidden_size()}>
+                            {for _ in hidden_items() {
+                                <Paragraph height={hidden_size()} text={hidden_text()} />
+                            }}
+                        </Column>
                     }}
-                    {for _ in 0..1 {
-                        <Paragraph fill={1} text={"End"} />
+                    {for item in { trace.push("second iterator"); ["End"] } {
+                        <Column width={{ trace.push("second size"); 3 }}>
+                            {if { trace.push("nested?"); true } {
+                                <Recorded height={{ trace.push("nested size"); 1 }}
+                                    text={{ trace.push("nested text"); item }}
+                                    rectangles={{ trace.push("nested rectangles"); &mut rectangles }} />
+                            }}
+                        </Column>
                     }}
+                    <Paragraph fill={{ trace.push("footer size"); 1 }}
+                        text={{ trace.push("footer text"); "!" }} />
                 </Row>
             }
         }).unwrap();
@@ -214,7 +239,7 @@ fn repeated_children_share_a_split_with_optional_and_fixed_siblings() {
                 if show_status {
                     children.push((Length(2), "OK"));
                 }
-                children.push((Fill(1), "End"));
+                children.extend([(Length(3), "End"), (Fill(1), "!")]);
                 let slots = Layout::horizontal(children.iter().map(|&(size, _)| size))
                     .spacing(1)
                     .split(area);
@@ -227,20 +252,33 @@ fn repeated_children_share_a_split_with_optional_and_fixed_siblings() {
         assert_eq!(actual.backend().buffer(), expected.backend().buffer());
         assert!(items.is_none());
         assert_eq!(item_count.get(), 2);
-        let mut expected_trace = vec![
-            "status?",
-            "title size",
-            "iterator",
-            "item size",
-            "item size",
-        ];
+        let mut expected_trace = vec!["status?"];
+        if !show_status {
+            expected_trace.push("hidden?");
+        }
+        expected_trace.extend(["title size", "iterator", "item size", "item size"]);
         if show_status {
             expected_trace.push("status size");
         }
-        expected_trace.extend(["gap", "item text", "item text"]);
+        expected_trace.extend([
+            "second iterator",
+            "second size",
+            "footer size",
+            "gap",
+            "title text",
+            "item text",
+            "item text",
+        ]);
         if show_status {
             expected_trace.push("status text");
         }
+        expected_trace.extend([
+            "nested?",
+            "nested size",
+            "nested text",
+            "nested rectangles",
+            "footer text",
+        ]);
         assert_eq!(trace, expected_trace);
     }
 }
@@ -485,4 +523,69 @@ fn nested_repetitions_keep_user_bindings_and_the_frame_distinct() {
         })
         .unwrap();
     assert_eq!(actual.backend().buffer(), expected.backend().buffer());
+}
+
+#[test]
+fn sizing_and_drawing_compose_with_item_moves_and_drops() {
+    use std::cell::Cell;
+
+    struct DropCount<'a>(&'a Cell<usize>);
+    impl Drop for DropCount<'_> {
+        fn drop(&mut self) {
+            self.0.set(self.0.get() + 1);
+        }
+    }
+
+    struct Job<'a> {
+        index: usize,
+        label: String,
+        _drop_count: DropCount<'a>,
+    }
+
+    let drops: [Cell<usize>; 7] = std::array::from_fn(|_| Cell::new(0));
+    let mut sized = Vec::new();
+    let mut drawn = Vec::new();
+    let mut terminal = Terminal::new(TestBackend::new(10, 5)).unwrap();
+    terminal
+        .draw(|frame| {
+            let area = frame.area();
+            let jobs = drops.iter().enumerate().map(|(index, count)| Job {
+                index,
+                label: index.to_string(),
+                _drop_count: DropCount(count),
+            });
+            view! { frame, area,
+                <Column>
+                    {for job in jobs {
+                        <Paragraph height={{
+                            sized.push(job.index);
+                            match job.index {
+                                0 => continue,
+                                5 => break,
+                                _ => 1,
+                            }
+                        }} text={{
+                            drawn.push(job.index);
+                            match job.index {
+                                2 => continue,
+                                3 => break,
+                                _ => job.label,
+                            }
+                        }} />
+                    }}
+                    <Paragraph height={1} text={"end"} />
+                </Column>
+            }
+        })
+        .unwrap();
+
+    assert_eq!(sized, [0, 1, 2, 3, 4, 5]);
+    assert_eq!(drawn, [1, 2, 3]);
+    assert_eq!(drops.map(|count| count.get()), [1, 1, 1, 1, 1, 1, 0]);
+    let buffer = terminal.backend().buffer();
+    assert_eq!(buffer[(0, 0)].symbol(), "1");
+    for row in 1..4 {
+        assert_eq!(buffer[(0, row)].symbol(), " ");
+    }
+    assert_eq!(buffer[(0, 4)].symbol(), "e");
 }
