@@ -2,10 +2,43 @@ use heck::ToUpperCamelCase;
 use proc_macro2::{Ident, Span, TokenStream};
 use quote::{format_ident, quote};
 use syn::{
-    Error, Expr, FnArg, ItemFn, Lifetime, Pat, Result, ReturnType, Stmt, Type, ext::IdentExt,
+    Error, Expr, FnArg, ItemFn, Lifetime, ParenthesizedGenericArguments, Pat, Result, ReturnType,
+    Stmt, TypeBareFn, TypeReference,
+    ext::IdentExt,
+    visit_mut::{self, VisitMut},
 };
 
 use crate::parse::Child;
+
+struct PropLifetimes {
+    draw: Lifetime,
+    used: bool,
+}
+
+impl VisitMut for PropLifetimes {
+    fn visit_type_reference_mut(&mut self, reference: &mut TypeReference) {
+        if reference.lifetime.is_none() {
+            reference.lifetime = Some(self.draw.clone());
+            self.used = true;
+        }
+        visit_mut::visit_type_reference_mut(self, reference);
+    }
+
+    fn visit_lifetime_mut(&mut self, lifetime: &mut Lifetime) {
+        if lifetime.ident == "_" {
+            *lifetime = self.draw.clone();
+            self.used = true;
+        }
+    }
+
+    // Function pointers and Fn signatures have their own lifetime elision.
+    fn visit_type_bare_fn_mut(&mut self, _: &mut TypeBareFn) {}
+    fn visit_parenthesized_generic_arguments_mut(&mut self, _: &mut ParenthesizedGenericArguments) {
+    }
+
+    // Types inside const expressions do not borrow from the draw.
+    fn visit_expr_mut(&mut self, _: &mut Expr) {}
+}
 
 /// Expand a function component into a component, its props type and a render method.
 pub fn expand_component(args: TokenStream, item: TokenStream) -> Result<TokenStream> {
@@ -45,8 +78,10 @@ pub fn expand_component(args: TokenStream, item: TokenStream) -> Result<TokenStr
     }
     let props = format_ident!("{tag}Props");
 
-    let lifetime = Lifetime::new("'__rsx_props", Span::mixed_site());
-    let mut borrowed = false;
+    let mut lifetimes = PropLifetimes {
+        draw: Lifetime::new("'__rsx_props", Span::mixed_site()),
+        used: false,
+    };
     let mut bindings = Vec::new();
     let mut fields = Vec::new();
     for arg in sig.inputs {
@@ -65,19 +100,18 @@ pub fn expand_component(args: TokenStream, item: TokenStream) -> Result<TokenStr
                 "component expects plain named props",
             ));
         }
-        if let Type::Reference(reference) = &mut *param.ty
-            && reference.lifetime.as_ref().is_none_or(|lt| lt.ident == "_")
-        {
-            reference.lifetime = Some(lifetime.clone());
-            borrowed = true;
-        }
+        lifetimes.visit_type_mut(&mut param.ty);
         let field = &binding.ident;
         let ty = &param.ty;
         fields.push(quote!(#vis #field: #ty));
         bindings.push(binding);
     }
-    let props_generics = borrowed.then(|| quote!(<#lifetime>));
-    let render_generics = borrowed.then(|| quote!(<'_>));
+    let PropLifetimes {
+        draw: lifetime,
+        used,
+    } = lifetimes;
+    let props_generics = used.then(|| quote!(<#lifetime>));
+    let render_generics = used.then(|| quote!(<'_>));
 
     let mut statements = block.stmts;
     let view = match statements.pop() {

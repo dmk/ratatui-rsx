@@ -589,3 +589,98 @@ fn sizing_and_drawing_compose_with_item_moves_and_drops() {
     }
     assert_eq!(buffer[(0, 4)].symbol(), "e");
 }
+
+mod extracted {
+    use ratatui::{style::Style, widgets::ListState};
+    use ratatui_rsx::component;
+
+    pub(super) struct User<'a> {
+        pub login: &'a str,
+        pub label: String,
+    }
+
+    #[component]
+    pub(super) fn results_pane(
+        login: Option<&str>,
+        names: &[&str],
+        profile: Option<User<'_>>,
+        labels: Option<(&str, &str)>,
+        fallback: Option<&'static str>,
+        map_name: fn(&str) -> &str,
+        map_login: &dyn for<'a> Fn(&'a str) -> &'a str,
+        state: &mut ListState,
+    ) {
+        let local = String::from("local");
+        assert_eq!(map_name(&local), map_login(&local));
+        let fallback: &'static str = fallback.unwrap_or("no selection");
+        let detail = profile.map(|user| format!("{} {}", user.label, user.login));
+        let label = labels.map(|(left, right)| format!("{left}/{right}"));
+        view! {
+            {if login.is_some() {
+                <Row>
+                    <List width={5} items={names.iter().map(|name| map_name(name))}
+                        state={state} highlight_style={Style::new().cyan()} />
+                    <Paragraph fill={1} text={format!(
+                        "{}\n{}",
+                        detail.unwrap_or_else(|| map_login(login.unwrap_or(fallback)).into()),
+                        label.as_deref().unwrap_or(fallback),
+                    )} />
+                </Row>
+            } else {
+                <Paragraph text={fallback} />
+            }}
+        }
+    }
+}
+
+#[test]
+fn extracted_component_borrows_nested_props_with_a_shared_draw_lifetime() {
+    use extracted::{ResultsPane, ResultsPaneProps, User};
+    use ratatui::{
+        style::Style,
+        widgets::{List, ListState},
+    };
+
+    fn identity(name: &str) -> &str {
+        name
+    }
+
+    let login = String::from("ada");
+    let names = ["abe", "ada", login.as_str()];
+    let labels = String::from("one two");
+    let profile = Some(User {
+        login: &login,
+        label: String::from("Ada"),
+    });
+    let area = Rect::new(2, 1, 7, 2);
+    let mut actual = Terminal::new(TestBackend::new(11, 5)).unwrap();
+    let mut state = ListState::default().with_selected(Some(2));
+    actual
+        .draw(|frame| {
+            frame.render_widget(Paragraph::new("background"), frame.area());
+            view! { frame, area,
+                <ResultsPane login={Some(&login)} names={&names} profile={profile}
+                    labels={labels.split_once(' ')} fallback={Some("missing")}
+                    map_name={identity} map_login={&identity} state={&mut state} />
+            }
+        })
+        .unwrap();
+
+    let mut expected = Terminal::new(TestBackend::new(11, 5)).unwrap();
+    let mut expected_state = ListState::default().with_selected(Some(2));
+    expected
+        .draw(|frame| {
+            frame.render_widget(Paragraph::new("background"), frame.area());
+            let [list, profile] = Layout::horizontal([Length(5), Fill(1)]).areas(area);
+            frame.render_stateful_widget(
+                List::new(names).highlight_style(Style::new().cyan()),
+                list,
+                &mut expected_state,
+            );
+            frame.render_widget(Paragraph::new("Ada ada\none/two"), profile);
+        })
+        .unwrap();
+    assert_eq!(actual.backend().buffer(), expected.backend().buffer());
+    assert_eq!(state, expected_state);
+    assert_eq!(state.offset(), 1);
+}
