@@ -684,3 +684,134 @@ fn extracted_component_borrows_nested_props_with_a_shared_draw_lifetime() {
     assert_eq!(state, expected_state);
     assert_eq!(state.offset(), 1);
 }
+
+#[test]
+fn repeated_layouts_match_ratatui_with_clipping_empty_loops_and_large_gaps() {
+    use ratatui::{style::Stylize, widgets::Block};
+
+    let labels = ["漢字", "é", "👩‍💻"];
+    for area in [
+        Rect::new(2, 1, 12, 3),
+        Rect::new(2, 1, 3, 1),
+        Rect::new(2, 1, 0, 2),
+        Rect::new(2, 1, 10, 0),
+    ] {
+        for gap in [1, 20] {
+            for (left, right) in [
+                (&labels[..0], &labels[..0]),
+                (&labels[..1], &labels[..0]),
+                (&labels[..0], &labels[..1]),
+                (&labels[..], &labels[..]),
+            ] {
+                let mut actual = Terminal::new(TestBackend::new(16, 5)).unwrap();
+                let mut actual_rectangles = Vec::new();
+                actual
+                    .draw(|frame| {
+                        frame.render_widget(Block::new().on_blue(), frame.area());
+                        view! { frame, area,
+                            <Row gap={gap}>
+                                {for label in left {
+                                    <Recorded min_width={2} text={*label} rectangles={&mut actual_rectangles} />
+                                }}
+                                <Recorded width={1} text={"|"} rectangles={&mut actual_rectangles} />
+                                {for label in right {
+                                    <Recorded fill={1} text={*label} rectangles={&mut actual_rectangles} />
+                                }}
+                            </Row>
+                        }
+                    })
+                    .unwrap();
+
+                let mut expected = Terminal::new(TestBackend::new(16, 5)).unwrap();
+                let mut expected_rectangles = Vec::new();
+                expected
+                    .draw(|frame| {
+                        frame.render_widget(Block::new().on_blue(), frame.area());
+                        let children = left
+                            .iter()
+                            .map(|&text| (Min(2), text))
+                            .chain([(Length(1), "|")])
+                            .chain(right.iter().map(|&text| (Fill(1), text)));
+                        let slots = Layout::horizontal(children.clone().map(|(size, _)| size))
+                            .spacing(gap)
+                            .split(area);
+                        for ((_, text), &slot) in children.zip(slots.iter()) {
+                            expected_rectangles.push(slot);
+                            frame.render_widget(Paragraph::new(text), slot);
+                        }
+                    })
+                    .unwrap();
+                assert_eq!(actual_rectangles, expected_rectangles);
+                assert_eq!(actual.backend().buffer(), expected.backend().buffer());
+            }
+        }
+    }
+}
+
+#[test]
+fn repeated_stateful_lists_keep_caller_owned_state_when_reordered_and_removed() {
+    use ratatui::{
+        style::Stylize,
+        widgets::{List, ListState},
+    };
+
+    fn items(name: &str) -> impl Iterator<Item = String> + '_ {
+        (0..5).map(move |i| format!("{name} {i}"))
+    }
+
+    let list = |name, selected| (name, ListState::default().with_selected(Some(selected)));
+    let mut actual_lists = vec![list("first", 4), list("second", 1), list("third", 3)];
+    let mut expected_lists = actual_lists.clone();
+
+    let mut actual = Terminal::new(TestBackend::new(13, 8)).unwrap();
+    let mut expected = Terminal::new(TestBackend::new(13, 8)).unwrap();
+    let area = Rect::new(2, 1, 10, 6);
+    for (step, offsets) in [
+        &[("first", 3), ("second", 0), ("third", 2)][..],
+        &[("third", 2), ("second", 0), ("first", 3)],
+        &[("third", 2), ("first", 3)],
+    ]
+    .into_iter()
+    .enumerate()
+    {
+        match step {
+            1 => {
+                actual_lists.swap(0, 2);
+                expected_lists.swap(0, 2);
+            }
+            2 => assert_eq!(actual_lists.remove(1), expected_lists.remove(1)),
+            _ => {}
+        }
+        actual
+            .draw(|frame| {
+                frame.render_widget(Paragraph::new("underlay".on_blue()), frame.area());
+                view! { frame, area,
+                    <Column>
+                        {for pane in actual_lists.iter_mut() {
+                            <List height={2} items={items(pane.0)} state={&mut pane.1}
+                                highlight_symbol={"> "} />
+                        }}
+                    </Column>
+                }
+            })
+            .unwrap();
+
+        expected
+            .draw(|frame| {
+                frame.render_widget(Paragraph::new("underlay".on_blue()), frame.area());
+                let slots = Layout::vertical(vec![Length(2); expected_lists.len()]).split(area);
+                for ((name, state), &slot) in expected_lists.iter_mut().zip(slots.iter()) {
+                    let list = List::new(items(name)).highlight_symbol("> ");
+                    frame.render_stateful_widget(list, slot, state);
+                }
+            })
+            .unwrap();
+
+        assert_eq!(actual.backend().buffer(), expected.backend().buffer());
+        assert_eq!(actual_lists, expected_lists);
+        assert!(actual_lists.iter().zip(offsets).all(
+            |((name, state), (expected_name, offset))| name == expected_name
+                && state.offset() == *offset
+        ));
+    }
+}
