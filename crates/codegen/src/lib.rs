@@ -6,7 +6,7 @@ pub use component::expand_component;
 use parse::{Child, Node, Repetition, View};
 use proc_macro2::{Ident, Span, TokenStream};
 use quote::{format_ident, quote};
-use syn::{Error, Result};
+use syn::{Error, Pat, Result, ext::IdentExt};
 
 /// Expand a view body into a Rust block that draws directly into the frame.
 pub fn expand(tokens: TokenStream) -> Result<TokenStream> {
@@ -170,7 +170,17 @@ impl Node {
                     let item = Ident::new("__rsx_item", Span::mixed_site());
                     let item_slots = Ident::new("__rsx_item_slots", Span::mixed_site());
                     let size = node.constraint(vertical)?;
-                    let draw = node.draw(frame, &slot)?;
+                    let draw_frame = Ident::new("__rsx_draw_frame", Span::mixed_site());
+                    let shadows_frame = matches!(&binding, Pat::Ident(binding)
+                        if binding.ident.unraw() == frame.unraw());
+                    let (draw, reborrow) = if shadows_frame {
+                        (
+                            node.draw(&draw_frame, &slot)?,
+                            Some(quote!(let #draw_frame = &mut *#frame;)),
+                        )
+                    } else {
+                        (node.draw(frame, &slot)?, None)
+                    };
                     // Borrow for sizing so drawing can still move non-Copy props out of an item.
                     sizes.push(quote! {
                         let mut #items = ::std::vec::Vec::new();
@@ -186,6 +196,7 @@ impl Node {
                         let (#item_slots, #remaining) = #slots.split_at(#items.len());
                         #slots = #remaining;
                         for (#item, &#slot) in #items.into_iter().zip(#item_slots) {
+                            #reborrow
                             #[allow(unused_variables)]
                             let #binding = #item;
                             #draw

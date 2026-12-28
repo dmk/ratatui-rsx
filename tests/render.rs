@@ -408,3 +408,81 @@ fn adjacent_nested_repetitions_keep_their_rectangles_on_early_exit() {
         }
     }
 }
+
+#[test]
+fn repetition_bindings_can_shadow_frame_and_area() {
+    let frames: &[&str] = &["A", "B"];
+    let mut actual = Terminal::new(TestBackend::new(14, 6)).unwrap();
+    actual
+        .draw(|frame| {
+            let area = Rect::new(1, 1, 12, 4);
+            view! { frame, area,
+                <Column>
+                    {for frame in frames {
+                        <Paragraph height={1} text={*frame} />
+                    }}
+                    {for area in ["C"] {
+                        <Paragraph height={1} text={area} />
+                    }}
+                    <Paragraph height={1} text={if frame.area().width == 14 { "D" } else { "" }} />
+                </Column>
+            }
+            frame.render_widget(Paragraph::new("manual"), Rect::new(2, 5, 6, 1));
+        })
+        .unwrap();
+
+    let mut expected = Terminal::new(TestBackend::new(14, 6)).unwrap();
+    expected
+        .draw(|frame| {
+            frame.render_widget(Paragraph::new("A\nB\nC\nD"), Rect::new(1, 1, 12, 4));
+            frame.render_widget(Paragraph::new("manual"), Rect::new(2, 5, 6, 1));
+        })
+        .unwrap();
+    assert_eq!(actual.backend().buffer(), expected.backend().buffer());
+}
+
+#[test]
+fn nested_repetitions_keep_user_bindings_and_the_frame_distinct() {
+    let mut actual = Terminal::new(TestBackend::new(10, 4)).unwrap();
+    actual
+        .draw(|r#f| {
+            let area = r#f.area();
+            view! { r#f, area,
+                <Column>
+                    {for f in [["a", "b"], ["e", "f"]] {
+                        <Row height={1}>
+                            {for f in f {
+                                <Title width={1} text={f} />
+                            }}
+                            {for __rsx_item in ["c"] {
+                                <Paragraph width={1} text={__rsx_item} />
+                            }}
+                            {for __rsx_slot in ["d"] {
+                                <Paragraph fill={1} text={__rsx_slot} />
+                            }}
+                        </Row>
+                    }}
+                </Column>
+            }
+            view! { f, area,
+                <Column>
+                    <Paragraph height={2} text={""} />
+                    {for r#f in ["raw"] {
+                        <Title height={1} text={r#f} />
+                    }}
+                    <Paragraph height={1} text={""} />
+                </Column>
+            }
+            r#f.render_widget(Paragraph::new("manual"), Rect::new(1, 3, 6, 1));
+        })
+        .unwrap();
+
+    let mut expected = Terminal::new(TestBackend::new(10, 4)).unwrap();
+    expected
+        .draw(|frame| {
+            frame.render_widget(Paragraph::new("abcd\nefcd\nraw"), frame.area());
+            frame.render_widget(Paragraph::new("manual"), Rect::new(1, 3, 6, 1));
+        })
+        .unwrap();
+    assert_eq!(actual.backend().buffer(), expected.backend().buffer());
+}
