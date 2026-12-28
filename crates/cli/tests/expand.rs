@@ -90,3 +90,93 @@ fn expands_repeated_children_and_points_to_an_unsized_tag() {
         "<stdin>:2:2: expected height, min_height or fill\n"
     );
 }
+
+#[test]
+fn expands_the_macro_fixture_from_stdin_and_a_file() {
+    let fixture = include_str!("../../../tests/fixtures/jobs.rs");
+    let input = fixture
+        .strip_prefix("view! {")
+        .unwrap()
+        .trim_end()
+        .strip_suffix('}')
+        .unwrap();
+    let stdin = expand(input);
+    assert!(stdin.status.success(), "{stdin:?}");
+    syn::parse_str::<syn::Block>(std::str::from_utf8(&stdin.stdout).unwrap()).unwrap();
+
+    let path = std::path::Path::new(env!("CARGO_TARGET_TMPDIR"))
+        .join(format!("ratatui-rsx-expand-{}.rsx", std::process::id()));
+    std::fs::write(&path, input).unwrap();
+    let file = Command::new(env!("CARGO_BIN_EXE_ratatui-rsx"))
+        .arg("expand")
+        .arg(&path)
+        .output();
+    std::fs::remove_file(&path).unwrap();
+    let file = file.unwrap();
+    assert!(file.status.success(), "{file:?}");
+    assert_eq!(file.stdout, stdin.stdout);
+}
+
+#[test]
+fn reports_malformed_syntax_at_the_offending_token() {
+    let cases = [
+        (
+            "<Row>\n  <Panel width={1} width={2} />\n</Row>",
+            3,
+            20,
+            "duplicate attribute",
+        ),
+        (
+            "<Row>\n  <Panel fill={1} width={2} />\n</Row>",
+            3,
+            19,
+            "use only one size",
+        ),
+        (
+            "<Panel text={one two} />",
+            2,
+            18,
+            "expected a single Rust expression",
+        ),
+        (
+            "<Panel text={one />",
+            2,
+            13,
+            "cannot parse string into token stream",
+        ),
+        (
+            "<Column>\n  <Panel height={1} />",
+            2,
+            2,
+            "expected </Column>",
+        ),
+        (
+            "<Row>\n  {for (x, y) in pairs { <Panel width={1} /> }}\n</Row>",
+            3,
+            8,
+            "expected a binding name",
+        ),
+        (
+            "<Row>\n  {for x in xs { <Panel width={1} /><Panel /> }}\n</Row>",
+            3,
+            37,
+            "expected one tag",
+        ),
+        (
+            "<Row>\n  {if visible { <Panel /> }}\n</Row>",
+            3,
+            18,
+            "expected width",
+        ),
+    ];
+    for (view, line, column, message) in cases {
+        let output = expand(&format!("frame, area,\n{view}"));
+        let stderr = String::from_utf8(output.stderr).unwrap();
+        assert!(!output.status.success(), "{view}");
+        assert!(
+            stderr.starts_with(&format!("<stdin>:{line}:{column}: ")),
+            "{view}: {stderr}"
+        );
+        assert!(stderr.contains(message), "{view}: {stderr}");
+    }
+}

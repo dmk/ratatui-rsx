@@ -278,17 +278,28 @@ impl Node {
         } else {
             ("width", "min_width")
         };
-        let mut size = None;
-        for (attr, kind) in [(length, "Length"), (min, "Min"), ("fill", "Fill")] {
-            if let Some(expr) = self.take(attr) {
-                if size.is_some() {
-                    return Err(Error::new_spanned(expr, "use only one size per child"));
-                }
-                let kind = format_ident!("{kind}");
-                size = Some(quote!(::ratatui::layout::Constraint::#kind(#expr)));
-            }
+        let axis = [(length, "Length"), (min, "Min"), ("fill", "Fill")];
+        let mut sizes = self
+            .attrs
+            .iter()
+            .enumerate()
+            .filter_map(|(index, (name, _))| {
+                axis.iter()
+                    .find(|(attr, _)| name == *attr)
+                    .map(|(_, kind)| (index, *kind))
+            });
+        let (index, kind) = sizes.next().ok_or_else(|| {
+            Error::new(self.tag.span(), format!("expected {length}, {min} or fill"))
+        })?;
+        if let Some((conflict, _)) = sizes.next() {
+            return Err(Error::new(
+                self.attrs[conflict].0.span(),
+                "use only one size per child",
+            ));
         }
-        size.ok_or_else(|| Error::new(self.tag.span(), format!("expected {length}, {min} or fill")))
+        let (_, expr) = self.attrs.remove(index);
+        let kind = format_ident!("{kind}");
+        Ok(quote!(::ratatui::layout::Constraint::#kind(#expr)))
     }
 
     fn required(&mut self, key: &str) -> Result<syn::Expr> {

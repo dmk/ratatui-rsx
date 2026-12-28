@@ -815,3 +815,94 @@ fn repeated_stateful_lists_keep_caller_owned_state_when_reordered_and_removed() 
         ));
     }
 }
+
+#[test]
+fn the_same_nested_view_accepts_owned_jobs_and_a_slice_of_borrowed_jobs() {
+    use ratatui::widgets::Gauge;
+
+    struct Job<L> {
+        label: L,
+        height: u16,
+        percent: u16,
+    }
+
+    fn borrowed(
+        frame: &mut Frame,
+        area: Rect,
+        jobs: &[Job<&str>],
+        show_filter: bool,
+        query: &str,
+        summary: &str,
+    ) {
+        include!("fixtures/jobs.rs");
+    }
+
+    fn owned(
+        frame: &mut Frame,
+        area: Rect,
+        jobs: impl IntoIterator<Item = Job<String>>,
+        show_filter: bool,
+        query: &str,
+        summary: &str,
+    ) {
+        include!("fixtures/jobs.rs");
+    }
+
+    fn loaned(
+        frame: &mut Frame,
+        area: Rect,
+        jobs: &[Job<String>],
+        show_filter: bool,
+        query: &str,
+        summary: &str,
+    ) {
+        view! { frame, area,
+            <Column gap={1}>
+                {if show_filter { <Paragraph height={1} text={query} /> }}
+                {for job in jobs {
+                    <Row height={job.height} gap={1}>
+                        <Paragraph width={12} text={job.label.as_str()} />
+                        <Widget fill={1} value={Gauge::default().percent(job.percent)} />
+                    </Row>
+                }}
+                <Paragraph height={1} text={summary} />
+            </Column>
+        }
+    }
+
+    for show_filter in [false, true] {
+        let area = Rect::new(2, 1, 24, 7);
+        let jobs = [Job {
+            label: "build",
+            height: 1,
+            percent: 50,
+        }];
+        let owned_jobs = || {
+            jobs.each_ref().map(|job| Job {
+                label: job.label.to_owned(),
+                height: job.height,
+                percent: job.percent,
+            })
+        };
+        let mut borrowed_terminal = Terminal::new(TestBackend::new(30, 9)).unwrap();
+        let mut owned_terminal = Terminal::new(TestBackend::new(30, 9)).unwrap();
+        let mut loaned_terminal = Terminal::new(TestBackend::new(30, 9)).unwrap();
+        borrowed_terminal
+            .draw(|frame| borrowed(frame, area, &jobs, show_filter, "query", "summary"))
+            .unwrap();
+        owned_terminal
+            .draw(|frame| owned(frame, area, owned_jobs(), show_filter, "query", "summary"))
+            .unwrap();
+        loaned_terminal
+            .draw(|frame| loaned(frame, area, &owned_jobs(), show_filter, "query", "summary"))
+            .unwrap();
+        assert_eq!(
+            owned_terminal.backend().buffer(),
+            borrowed_terminal.backend().buffer()
+        );
+        assert_eq!(
+            loaned_terminal.backend().buffer(),
+            borrowed_terminal.backend().buffer()
+        );
+    }
+}

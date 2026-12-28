@@ -183,6 +183,9 @@ impl Parse for Node {
         if tag == "Row" || tag == "Column" {
             input.parse::<Token![>]>()?;
             while !(input.peek(Token![<]) && input.peek2(Token![/])) {
+                if input.is_empty() {
+                    return Err(Error::new(tag.span(), format!("expected </{tag}>")));
+                }
                 children.push(input.parse()?);
             }
             input.parse::<Token![<]>()?;
