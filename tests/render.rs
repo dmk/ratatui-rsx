@@ -266,3 +266,145 @@ fn an_empty_repetition_skips_the_split_and_gap() {
         .unwrap();
     assert_eq!(terminal.backend().buffer()[(0, 0)].symbol(), "U");
 }
+
+struct Recorded;
+struct RecordedProps<'a> {
+    text: &'a str,
+    rectangles: &'a mut Vec<Rect>,
+}
+
+impl Recorded {
+    fn render(&self, frame: &mut Frame, area: Rect, props: RecordedProps<'_>) {
+        props.rectangles.push(area);
+        frame.render_widget(Paragraph::new(props.text), area);
+    }
+}
+
+#[test]
+fn breaking_a_repetition_preserves_the_rectangles_of_following_children() {
+    for show_details in [false, true] {
+        let area = Rect::new(1, 1, 8, 6);
+        let mut actual = Terminal::new(TestBackend::new(10, 8)).unwrap();
+        let mut actual_rectangles = Vec::new();
+        actual
+            .draw(|frame| {
+                frame.render_widget(Paragraph::new(".\n.\n.\n.\n.\n."), area);
+                view! { frame, area,
+                    <Column>
+                        {for item in ["a", "b", "c"] {
+                            <Recorded height={1} rectangles={&mut actual_rectangles}
+                                text={if item == "b" { break } else { item }} />
+                        }}
+                        {if show_details {
+                            <Recorded height={2} rectangles={&mut actual_rectangles}
+                                text={"first\nsecond"} />
+                        }}
+                        <Recorded height={1} rectangles={&mut actual_rectangles} text={"footer"} />
+                    </Column>
+                }
+            })
+            .unwrap();
+
+        let mut expected = Terminal::new(TestBackend::new(10, 8)).unwrap();
+        let mut expected_rectangles = Vec::new();
+        expected
+            .draw(|frame| {
+                frame.render_widget(Paragraph::new(".\n.\n.\n.\n.\n."), area);
+                let mut constraints = vec![Length(1); 3];
+                if show_details {
+                    constraints.push(Length(2));
+                }
+                constraints.push(Length(1));
+                let slots = Layout::vertical(constraints).split(area);
+                expected_rectangles.push(slots[0]);
+                frame.render_widget(Paragraph::new("a"), slots[0]);
+                if show_details {
+                    expected_rectangles.push(slots[3]);
+                    frame.render_widget(Paragraph::new("first\nsecond"), slots[3]);
+                }
+                expected_rectangles.push(slots[slots.len() - 1]);
+                frame.render_widget(Paragraph::new("footer"), slots[slots.len() - 1]);
+            })
+            .unwrap();
+
+        assert_eq!(actual_rectangles, expected_rectangles);
+        assert_eq!(actual.backend().buffer(), expected.backend().buffer());
+    }
+}
+
+#[test]
+fn adjacent_nested_repetitions_keep_their_rectangles_on_early_exit() {
+    for stop in 0..3 {
+        for skip in [false, true] {
+            let area = Rect::new(1, 1, 12, 2);
+            let mut actual = Terminal::new(TestBackend::new(14, 4)).unwrap();
+            let mut actual_rectangles = Vec::new();
+            actual
+                .draw(|frame| {
+                    frame.render_widget(Paragraph::new("............\n............"), area);
+                    view! { frame, area,
+                        <Column>
+                            {for row in ["A", "B"] {
+                                <Row height={1} gap={1}>
+                                    {for index in 0..3 {
+                                        <Recorded width={1} rectangles={&mut actual_rectangles}
+                                            text={{
+                                                if index == stop {
+                                                    if skip { continue; }
+                                                    break;
+                                                }
+                                                row
+                                            }} />
+                                    }}
+                                    {for value in ["C", "D"] {
+                                        <Recorded width={1} rectangles={&mut actual_rectangles}
+                                            text={value} />
+                                    }}
+                                    <Recorded fill={1} rectangles={&mut actual_rectangles} text={"E"} />
+                                </Row>
+                            }}
+                        </Column>
+                    }
+                })
+                .unwrap();
+
+            let mut expected = Terminal::new(TestBackend::new(14, 4)).unwrap();
+            let mut expected_rectangles = Vec::new();
+            expected
+                .draw(|frame| {
+                    frame.render_widget(Paragraph::new("............\n............"), area);
+                    let rows = Layout::vertical([Length(1), Length(1)]).areas::<2>(area);
+                    for (row, label) in rows.into_iter().zip(["A", "B"]) {
+                        let slots = Layout::horizontal([
+                            Length(1),
+                            Length(1),
+                            Length(1),
+                            Length(1),
+                            Length(1),
+                            Fill(1),
+                        ])
+                        .spacing(1)
+                        .areas::<6>(row);
+                        for (index, (slot, text)) in slots
+                            .into_iter()
+                            .zip([label, label, label, "C", "D", "E"])
+                            .enumerate()
+                        {
+                            if index < 3 && (index == stop || (!skip && index > stop)) {
+                                continue;
+                            }
+                            expected_rectangles.push(slot);
+                            frame.render_widget(Paragraph::new(text), slot);
+                        }
+                    }
+                })
+                .unwrap();
+
+            assert_eq!(
+                actual_rectangles, expected_rectangles,
+                "stop {stop}, skip {skip}"
+            );
+            assert_eq!(actual.backend().buffer(), expected.backend().buffer());
+        }
+    }
+}

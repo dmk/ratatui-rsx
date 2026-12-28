@@ -131,7 +131,11 @@ impl Node {
         let rectangles = Ident::new("__rsx_rectangles", Span::mixed_site());
         let slots = Ident::new("__rsx_slots", Span::mixed_site());
         let slot = Ident::new("__rsx_slot", Span::mixed_site());
-        let take_slot = quote!(let #slot = #slots.next().expect("one slot per visible child"););
+        let remaining = Ident::new("__rsx_remaining", Span::mixed_site());
+        let take_slot = quote! {
+            let (&#slot, #remaining) = #slots.split_first().expect("one slot per visible child");
+            #slots = #remaining;
+        };
         let has_repetition = self
             .children
             .iter()
@@ -164,6 +168,7 @@ impl Node {
                     } = *repetition;
                     let items = format_ident!("__rsx_items_{i}", span = Span::mixed_site());
                     let item = Ident::new("__rsx_item", Span::mixed_site());
+                    let item_slots = Ident::new("__rsx_item_slots", Span::mixed_site());
                     let size = node.constraint(vertical)?;
                     let draw = node.draw(frame, &slot)?;
                     // Borrow for sizing so drawing can still move non-Copy props out of an item.
@@ -176,14 +181,16 @@ impl Node {
                             #items.push(#item);
                         }
                     });
-                    draws.push(quote! {
-                        for #item in #items {
-                            #take_slot
+                    // Drawing can break out of this loop without returning slots to the parent.
+                    draws.push(quote! {{
+                        let (#item_slots, #remaining) = #slots.split_at(#items.len());
+                        #slots = #remaining;
+                        for (#item, &#slot) in #items.into_iter().zip(#item_slots) {
                             #[allow(unused_variables)]
                             let #binding = #item;
                             #draw
                         }
-                    });
+                    }});
                 }
                 Child::If(conditional) => {
                     let branch = format_ident!("__rsx_branch_{i}", span = Span::mixed_site());
@@ -248,7 +255,7 @@ impl Node {
             if #nonempty {
                 let #rectangles = ::ratatui::layout::Layout::#layout(#layout_constraints)
                     #spacing.split(#area);
-                let mut #slots = #rectangles.iter().copied();
+                let mut #slots = &#rectangles[..];
                 #(#draws)*
             }
         }})
