@@ -711,11 +711,11 @@ fn repeated_layouts_match_ratatui_with_clipping_empty_loops_and_large_gaps() {
                         view! { frame, area,
                             <Row gap={gap}>
                                 {for label in left {
-                                    <Recorded min_width={2} text={*label} rectangles={&mut actual_rectangles} />
+                                    <Recorded min_width={2} text={label} rectangles={&mut actual_rectangles} />
                                 }}
                                 <Recorded width={1} text={"|"} rectangles={&mut actual_rectangles} />
                                 {for label in right {
-                                    <Recorded fill={1} text={*label} rectangles={&mut actual_rectangles} />
+                                    <Recorded fill={1} text={label} rectangles={&mut actual_rectangles} />
                                 }}
                             </Row>
                         }

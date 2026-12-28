@@ -4,7 +4,7 @@ Write a pane of a Ratatui app with nested tags. The `view!` macro expands to ord
 
 ## Draw a results pane
 
-Use Rust 1.88 or newer. The example uses these direct dependencies. Keep your app's existing Ratatui backend features.
+Use Rust 1.88 or newer and declare a direct dependency named `ratatui`. The workspace tests Ratatui 0.30.2 with default features disabled. Keep your app's existing Ratatui backend features.
 
 ```toml
 [dependencies]
@@ -32,7 +32,7 @@ fn draw(frame: &mut Frame, area: Rect, state: &mut ListState, bio: &str) {
 }
 ```
 
-Pass identifiers for the frame and area, then one root tag or conditional. The area can be any `Rect` in your existing draw function. Put one Rust expression inside each attribute's braces. Built-in tags use the `ratatui` crate directly. Import the types you use in expressions.
+Pass identifiers for the frame and area, then one root tag or conditional. Draw into any assigned subrectangle, then keep using the frame as usual. Put one Rust expression inside each attribute's braces. Built-in tags use the `ratatui` crate directly. Import the types you use in expressions.
 
 ## Layouts and widgets
 
@@ -44,7 +44,7 @@ Each child of a layout needs exactly one size on the parent's axis. Both layouts
 | `Row` | `width` | `min_width` | `fill` |
 
 - `Paragraph` takes `text` (anything accepted by `Paragraph::new`, including borrowed strings and styled lines) and optional `wrap`.
-- `List` takes `items` (including one-shot iterators), optional `highlight_symbol` and `highlight_style`. Without `state` it calls `frame.render_widget`. Supply a mutable borrow of a `ListState` for `frame.render_stateful_widget`. Keep that state between draws to preserve selection and scrolling.
+- `List` takes `items` (including one-shot iterators), optional `highlight_symbol` and `highlight_style`. Without `state` it calls `frame.render_widget`. Supply a mutable borrow of a `ListState` for `frame.render_stateful_widget`. Keep that state between draws to preserve selection and scrolling. Hidden lists leave it untouched.
 - `Widget` passes its `value` to `frame.render_widget`. Use it for prebuilt and third-party widgets, or when you need more builder methods.
 
 ### Conditional panes
@@ -76,6 +76,12 @@ Each layout evaluates its conditions once in source order before it evaluates th
 
 Use a braced `for` inside a `Column` or `Row` when each item needs its own rectangle.
 
+To try repeated children before the 0.4 release, replace the registry dependency with a path dependency on this checkout.
+
+```toml
+ratatui-rsx = { path = "../ratatui-rsx" }
+```
+
 ```rust
 use ratatui::{Frame, layout::Rect, widgets::Gauge};
 use ratatui_rsx::view;
@@ -101,9 +107,22 @@ fn draw(frame: &mut Frame, area: Rect, jobs: impl IntoIterator<Item = Job>) {
 }
 ```
 
-Give the loop one binding name or `_` and one sized tag. A nested layout can group several widgets in that tag. Each yielded item adds a sibling and gaps appear only between siblings that draw.
+Give the loop one binding name or `_` and one sized tag. A nested layout can group several widgets in that tag. Any finite `IntoIterator` works. Each item retained after sizing gets a sibling rectangle in the same split as the surrounding children, with spacing and clipping from Ratatui.
 
-After evaluating the layout's conditions, the macro consumes each iterable once in child order as it builds the constraints. A repeated tag's size sees a shared borrow of the yielded item. Its props receive the item as yielded, so an owned item can pass owned fields to widgets. The macro temporarily holds the yielded items and one constraint per visible child for a single layout split, then draws in order. An empty loop takes up no space. Use `List` with an iterator in `items` for scrolling within one rectangle.
+A size expression sees a shared borrow of the yielded item. Drawing receives the item as yielded, so an owned job can move its `String` into `text={job.label}`. A borrowed job with an `&str` label uses the same expression. Use `text={job.label.as_str()}` when borrowing a job that owns a `String`.
+
+The macro consumes each iterable once and buffers retained items before drawing, including items beyond the viewport. Bound large inputs before layout, for example with `jobs.into_iter().take(limit)`. An empty loop takes up no space. Use `List` for scrolling within one rectangle.
+
+In a repeated size expression, `continue` skips that item and `break` ends collection before adding it. In a repeated tag's draw expressions, `continue` skips to the next item and `break` ends that loop's drawing. Their rectangles and gaps stay assigned, and following siblings keep their positions. Use `.filter(…)` or `.take_while(…)` on the input to remove rows from the split.
+
+### Layout evaluation order
+
+1. Choose conditional branches in source order, short-circuiting each `if` chain. Inactive branches evaluate no sizes, iterators or props.
+2. Visit the chosen children in source order. Evaluate each size once. For a repeated child, evaluate the iterable once and size each item as it arrives.
+3. Evaluate the gap once and split the area once when there are constraints. A child clipped to zero cells still participates.
+4. Draw the children in order. Built-ins follow Ratatui constructor and builder order. For example, `List` evaluates items, highlight symbol, highlight style and then state. Custom props evaluate in written order after the size is removed.
+
+Each nested layout starts this sequence when its parent draws it.
 
 ## Custom components
 
@@ -111,7 +130,7 @@ After evaluating the layout's conditions, the macro consumes each iterable once 
 
 The built-in names are `Column`, `Row`, `Widget`, `Paragraph` and `List`. If your component was named `List` or `Paragraph`, rename both the component and its props. For example, import `use my_ui::{List as UserList, ListProps as UserListProps};` and write `<UserList items={users} />`.
 
-Only the immediate parent consumes a size. In a `Column`, `<Panel height={1} width={20} state={data} />` passes `width` and `state` to `PanelProps`. In a `Row`, `<Panel width={20} state={data} />` uses `width` for the slot. Rename the prop to `content_width` if the component needs it in both layouts. The root has no parent, and `state` always reaches custom components.
+Only the immediate parent consumes a size. In a `Column`, `<Panel height={1} width={20} state={data} />` passes `width` and `state` to `PanelProps`. In a `Row`, `<Panel width={20} state={data} />` uses `width` for the slot. Rename the prop to `content_width` if the component needs it in both layouts. A root component receives all of its props, and custom props such as `state`, `key` and callbacks belong to the component in every position.
 
 ### Define a component with a function
 
@@ -142,7 +161,9 @@ fn draw(frame: &mut Frame, area: Rect, login: &str, bio: &str) {
 
 `#[component]` turns a snake_case name such as `user_profile` into `UserProfile` and `UserProfileProps`. Both generated types and their public interface use the function's visibility. Import both at the call site, as you would for a handwritten component.
 
-Use named parameters in a synchronous function without generics or a return annotation. Concrete owned props and top-level references such as `&str` or `&mut ListState` work. Elided prop lifetimes share an inferred lifetime for the draw. End the function with a bare `view!` containing one root tag or conditional. The attribute supplies the frame and assigned rectangle to that view after running your local Rust statements.
+Use named parameters in a synchronous function without generics or a return annotation. Props can be owned values or contain borrows such as `&mut ListState`, `Option<&str>` and `&[&str]`. Elided references in data and placeholders such as `Option<User<'_>>` share an inferred draw lifetime. Explicit `'static` references and the independent lifetimes of function pointers and `Fn` signatures keep their usual Rust meaning.
+
+End the function with a bare `view!` containing one root tag or conditional. The attribute supplies the frame and assigned rectangle to that view after running your local Rust statements.
 
 ## Inspect a view
 

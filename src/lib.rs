@@ -2,6 +2,8 @@
 
 /// Generate a component and its props from a function with a final `view!`.
 ///
+/// Elided lifetimes in borrowed data props share an inferred draw lifetime.
+///
 /// Rust checks required props at the call site.
 ///
 /// ```compile_fail,E0063
@@ -24,4 +26,8 @@
 /// # }
 /// ```
 pub use ratatui_rsx_macros::component;
+/// Draw one root tag or conditional into a Ratatui frame and rectangle.
+///
+/// Layout children can be conditional or repeated. A repetition buffers a
+/// finite input once before splitting the area and drawing its children.
 pub use ratatui_rsx_macros::view;
