@@ -9,7 +9,7 @@ Use Rust 1.88 or newer and declare a direct dependency named `ratatui`. The work
 ```toml
 [dependencies]
 ratatui = { version = "0.30.2", default-features = false }
-ratatui-rsx = "0.4.0"
+ratatui-rsx = "0.4.1"
 ```
 
 ```rust
@@ -48,8 +48,6 @@ Each child of a layout needs exactly one size on the parent's axis. Both layouts
 - `Widget` passes its `value` to `frame.render_widget`. Use it for prebuilt and third-party widgets, or when you need more builder methods.
 
 ### Attribute shorthand
-
-This syntax is available in this checkout. To try it before the next release, use a path dependency such as `ratatui-rsx = { path = "../ratatui-rsx" }`.
 
 ```rust
 use ratatui::{Frame, layout::Rect, widgets::ListState};

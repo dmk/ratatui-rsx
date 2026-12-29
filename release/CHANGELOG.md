@@ -2,6 +2,11 @@
 
 Add each version under a heading like `## [0.1.0]` or `## [0.1.0] - 2026-12-27`. The publish workflow uses that section as the GitHub release notes.
 
+## [0.4.1]
+
+- Use `{name}` to pass a local binding to an attribute with the same name. For example, `<List {items} {state} />` uses your existing items and mutable list state.
+- Write literal values directly, as in `gap=1` or `text="Ready"`. A bare attribute such as `bordered` supplies `true` to a boolean prop. Use `name={expr}` for other Rust expressions.
+
 ## [0.4.0]
 
 - Use a braced `for` inside a `Row` or `Column` to give each item its own rectangle. Repeated, conditional, and fixed children share one layout split. The dashboard example draws a progress gauge for each build job.
