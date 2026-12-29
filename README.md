@@ -32,7 +32,7 @@ fn draw(frame: &mut Frame, area: Rect, state: &mut ListState, bio: &str) {
 }
 ```
 
-Pass identifiers for the frame and area, then one root tag or conditional. Draw into any assigned subrectangle, then keep using the frame as usual. Put one Rust expression inside each attribute's braces. Built-in tags use the `ratatui` crate directly. Import the types you use in expressions.
+Pass identifiers for the frame and area, then one root tag or conditional. Draw into any assigned subrectangle, then keep using the frame as usual. Use `name={expr}` to pass a Rust expression. Built-in tags use the `ratatui` crate directly. Import the types you use in expressions.
 
 ## Layouts and widgets
 
@@ -46,6 +46,34 @@ Each child of a layout needs exactly one size on the parent's axis. Both layouts
 - `Paragraph` takes `text` (anything accepted by `Paragraph::new`, including borrowed strings and styled lines) and optional `wrap`.
 - `List` takes `items` (including one-shot iterators), optional `highlight_symbol` and `highlight_style`. Without `state` it calls `frame.render_widget`. Supply a mutable borrow of a `ListState` for `frame.render_stateful_widget`. Keep that state between draws to preserve selection and scrolling. Hidden lists leave it untouched.
 - `Widget` passes its `value` to `frame.render_widget`. Use it for prebuilt and third-party widgets, or when you need more builder methods.
+
+### Attribute shorthand
+
+This syntax is available in this checkout. To try it before the next release, use a path dependency such as `ratatui-rsx = { path = "../ratatui-rsx" }`.
+
+```rust
+use ratatui::{Frame, layout::Rect, widgets::ListState};
+use ratatui_rsx::view;
+
+fn draw(frame: &mut Frame, area: Rect, state: &mut ListState, title: &str) {
+    let items = ["ada", "adaline", "adam"];
+    view! { frame, area,
+        <Column gap=1>
+            <Paragraph height=1 text={title} />
+            <List fill=1 {items} {state} highlight_symbol="> " />
+        </Column>
+    }
+}
+```
+
+| Shorthand | Explicit form |
+| --- | --- |
+| `{state}` | `state={state}` |
+| `gap=1` | `gap={1}` |
+| `highlight_symbol="> "` | `highlight_symbol={"> "}` |
+| `bordered` on a component with a boolean prop | `bordered={true}` |
+
+`{name}` reads the local binding with that name. Use `state={&mut app.list_state}` for a different expression.
 
 ### Conditional panes
 

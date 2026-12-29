@@ -1,6 +1,7 @@
 use syn::{
-    Error, Expr, Ident, Pat, Result, Token, braced,
+    Error, Expr, ExprLit, Ident, Lit, LitBool, Pat, Result, Token, braced,
     parse::{Parse, ParseStream},
+    parse_quote,
 };
 
 pub(crate) struct View {
@@ -161,23 +162,56 @@ fn parse_single_tag(input: ParseStream, expected: &str) -> Result<Node> {
     Ok(tag)
 }
 
+fn parse_braced_expr(input: ParseStream) -> Result<Expr> {
+    let body;
+    braced!(body in input);
+    let expr = body.parse()?;
+    if !body.is_empty() {
+        return Err(body.error("expected a single Rust expression"));
+    }
+    Ok(expr)
+}
+
 impl Parse for Node {
     fn parse(input: ParseStream) -> Result<Self> {
         input.parse::<Token![<]>()?;
         let tag: Ident = input.parse()?;
         let mut attrs: Vec<(Ident, Expr)> = Vec::new();
-        while input.peek(Ident) {
-            let name: Ident = input.parse()?;
+        while input.peek(Ident) || input.peek(syn::token::Brace) {
+            let shorthand = input.peek(syn::token::Brace);
+            let name: Ident = if shorthand {
+                let body;
+                braced!(body in input);
+                let name = body.parse()?;
+                if !body.is_empty() {
+                    return Err(body.error("expected one binding name in attribute shorthand"));
+                }
+                name
+            } else {
+                input.parse()?
+            };
             if attrs.iter().any(|(key, _)| key == &name) {
                 return Err(Error::new(name.span(), "duplicate attribute"));
             }
-            input.parse::<Token![=]>()?;
-            let body;
-            braced!(body in input);
-            attrs.push((name, body.parse()?));
-            if !body.is_empty() {
-                return Err(body.error("expected a single Rust expression"));
-            }
+            let expr = if shorthand {
+                parse_quote!(#name)
+            } else if input.peek(Token![=]) {
+                input.parse::<Token![=]>()?;
+                if input.peek(syn::token::Brace) {
+                    parse_braced_expr(input)?
+                } else if input.peek(Lit) {
+                    Expr::Lit(ExprLit {
+                        attrs: Vec::new(),
+                        lit: input.parse()?,
+                    })
+                } else {
+                    return Err(input.error("expected a literal or a braced Rust expression"));
+                }
+            } else {
+                let value = LitBool::new(true, name.span());
+                parse_quote!(#value)
+            };
+            attrs.push((name, expr));
         }
         let mut children = Vec::new();
         if tag == "Row" || tag == "Column" {

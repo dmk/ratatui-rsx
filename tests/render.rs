@@ -7,6 +7,56 @@ use ratatui::{
 use ratatui_rsx::view;
 
 #[test]
+fn shorthand_matches_handwritten_ratatui_with_borrowed_list_state() {
+    use ratatui::{
+        style::Stylize,
+        widgets::{List, ListState},
+    };
+
+    #[ratatui_rsx::component]
+    fn header(text: &str, accent: bool) {
+        let text = if accent { text.cyan() } else { text.into() };
+        view! { <Paragraph {text} /> }
+    }
+
+    let title = String::from("Results");
+    let items = ["one", "two", "three"];
+    let mut actual_state = ListState::default().with_selected(Some(2));
+    let mut expected_state = actual_state;
+    let mut actual = Terminal::new(TestBackend::new(10, 4)).unwrap();
+    actual
+        .draw(|frame| {
+            let area = frame.area();
+            let state = &mut actual_state;
+            view! { frame, area,
+                <Column gap=1>
+                    <Header height=1 text={title.as_str()} accent />
+                    <List fill=1 {items} highlight_symbol="> " {state} />
+                </Column>
+            }
+        })
+        .unwrap();
+
+    let mut expected = Terminal::new(TestBackend::new(10, 4)).unwrap();
+    expected
+        .draw(|frame| {
+            let [header, list] = Layout::vertical([Length(1), Fill(1)])
+                .spacing(1)
+                .areas(frame.area());
+            frame.render_widget(Paragraph::new(title.as_str().cyan()), header);
+            frame.render_stateful_widget(
+                List::new(items).highlight_symbol("> "),
+                list,
+                &mut expected_state,
+            );
+        })
+        .unwrap();
+    assert_eq!(actual.backend().buffer(), expected.backend().buffer());
+    assert_eq!(actual_state, expected_state);
+    assert_eq!(actual_state.offset(), 1);
+}
+
+#[test]
 fn list_consumes_each_argument_once_and_updates_borrowed_state() {
     use ratatui::style::Style;
     use ratatui::widgets::{List, ListState};

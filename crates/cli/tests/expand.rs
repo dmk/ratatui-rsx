@@ -38,6 +38,29 @@ fn prints_the_shared_expansion_as_rust() {
 }
 
 #[test]
+fn expands_shorthand_like_explicit_attributes() {
+    let compact = expand(
+        r##"frame, area,
+        <Column gap=1>
+            <Panel height=1u16 bordered visible=false caption=r#"Jobs"# {r#type} />
+            <Paragraph height=1 text="Ready" />
+            <List fill=1 {items} {state} highlight_symbol="> " />
+        </Column>"##,
+    );
+    let explicit = expand(
+        r##"frame, area,
+        <Column gap={1}>
+            <Panel height={1u16} bordered={true} visible={false} caption={r#"Jobs"#} r#type={r#type} />
+            <Paragraph height={1} text={"Ready"} />
+            <List fill={1} items={items} state={state} highlight_symbol={"> "} />
+        </Column>"##,
+    );
+    assert!(compact.status.success(), "{compact:?}");
+    assert!(explicit.status.success(), "{explicit:?}");
+    assert_eq!(compact.stdout, explicit.stdout);
+}
+
+#[test]
 fn reports_a_view_error_at_its_source() {
     let output = expand("frame, area,\n<Paragraph />");
     assert!(!output.status.success());
@@ -178,5 +201,31 @@ fn reports_malformed_syntax_at_the_offending_token() {
             "{view}: {stderr}"
         );
         assert!(stderr.contains(message), "{view}: {stderr}");
+    }
+}
+
+#[test]
+fn reports_invalid_shorthand_at_the_offending_token() {
+    let cases = [
+        ("<List {state} state={other} />", 15, "duplicate attribute"),
+        ("<List state={other} {state} />", 22, "duplicate attribute"),
+        ("<Panel active active />", 15, "duplicate attribute"),
+        (
+            "<Panel {data.field} />",
+            13,
+            "expected one binding name in attribute shorthand",
+        ),
+        (
+            "<Panel count=value />",
+            14,
+            "expected a literal or a braced Rust expression",
+        ),
+        ("<Paragraph>{text}</Paragraph>", 11, "expected `/`"),
+    ];
+    for (view, column, message) in cases {
+        let output = expand(&format!("frame, area,\n{view}"));
+        let stderr = String::from_utf8(output.stderr).unwrap();
+        assert!(!output.status.success(), "{view}");
+        assert_eq!(stderr, format!("<stdin>:2:{column}: {message}\n"), "{view}");
     }
 }
